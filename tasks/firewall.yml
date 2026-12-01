@@ -22,6 +22,21 @@
             union([{'port': '44322/tcp', 'state': 'enabled'}]) }}"
       when:
         - metrics_graph_service | bool or metrics_query_service | bool
+        - >-
+          not (metrics_pcp_push_collector.enabled | default(false) | bool) or
+          __metrics_pcp_push_certificates_pending | default(false)
+
+    # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+    - name: Port for PCP push collection
+      set_fact:
+        __metrics_firewall: >-
+          {{ __metrics_firewall |
+             union([{'port': (metrics_pcp_push_collector.port | default(44322) | string) ~ '/tcp',
+                     'state': 'enabled'}]) }}
+      when:
+        - metrics_provider == 'pcp'
+        - metrics_pcp_push_collector.enabled | default(false) | bool
+        - not (__metrics_pcp_push_certificates_pending | default(false))
 
     - name: Service for grafana
       set_fact:
