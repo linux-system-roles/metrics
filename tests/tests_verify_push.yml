@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: MIT
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+---
+- name: Verify plaintext push, repeat runs, and explicit disabling
+  hosts: all
+  vars:
+    pcp_fail_if_too_old: false
+    metrics_manage_firewall: false
+    pcp_pmlogger_interval: 1
+    metrics_pcp_push_collector:
+      enabled: true
+      port: 44323
+    metrics_pcp_push_client:
+      enabled: true
+      collector_url: http://localhost:44323
+  pre_tasks:
+    - name: Select firewall management supported by this platform
+      ansible.builtin.set_fact:
+        metrics_manage_firewall: "{{ ansible_facts['os_family'] == 'RedHat' }}"
+
+    - name: Save initial service state
+      ansible.builtin.import_tasks: get_services_state.yml
+
+  tasks:
+    - name: Exercise metrics push orchestration
+      block:
+        - name: Configure the local collector and client
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+
+        - name: Verify pushed metrics arrive
+          ansible.builtin.include_tasks: check_push.yml
+
+        - name: Require the custom collector port in the permanent firewall configuration
+          ansible.builtin.command: firewall-cmd --permanent --query-port=44323/tcp
+          changed_when: false
+          when: metrics_manage_firewall | bool
+
+        - name: Apply identical configuration again
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+
+        - name: Require push configuration to be idempotent
+          ansible.builtin.assert:
+            that:
+              - not __pcp_push_client_changed
+              - not __pcp_push_collector_result.changed
+
+        - name: Leave push configuration unmanaged for one invocation
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_client: {}
+            metrics_pcp_push_collector: {}
+
+        - name: Verify empty dictionaries preserve running push
+          ansible.builtin.include_tasks: check_push.yml
+
+        - name: Disable managed push explicitly
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_client: {enabled: false}
+            metrics_pcp_push_collector: {enabled: false}
+
+        - name: Inspect the removed push unit
+          ansible.builtin.stat:
+            path: /etc/systemd/system/pcp-push.service
+          register: __metrics_push_test_unit
+
+        - name: Gather service state after disabling push
+          ansible.builtin.service_facts:
+          no_log: "{{ ansible_verbosity < 3 }}"
+
+        - name: Require local logging to remain active without push reception
+          ansible.builtin.assert:
+            that:
+              - not __metrics_push_test_unit.stat.exists
+              - ansible_facts.services['pmlogger.service'].state == 'running'
+              - ansible_facts.services['pmproxy.service'].state != 'running'
+
+        # Maintenance may compress or merge the active archive after shutdown.
+        - name: Find retained archive volumes after disabling push
+          ansible.builtin.find:
+            paths: "{{ __metrics_push_test_archive | dirname }}"
+            patterns: ['*.0', '*.0.*']
+          register: __metrics_push_test_retained
+
+        - name: Require stored archives to be preserved
+          ansible.builtin.assert:
+            that: __metrics_push_test_retained.matched > 0
+
+      rescue:
+        - name: Handle failure case
+          include_tasks: handle_test_failure.yml
+
+      always:
+        - name: Disable test push services
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_client: {enabled: false}
+            metrics_pcp_push_collector: {enabled: false}
+          tags: tests::cleanup
+
+        - name: Restore initial service state
+          ansible.builtin.import_tasks: restore_services_state.yml
