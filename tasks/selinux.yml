@@ -6,7 +6,7 @@
     - name: Set pcp_bind_all_unreserved_ports
       set_fact:
         __metrics_selinux:
-          - [{name: 'pcp_bind_all_unreserved_ports', state: 'on'}]
+          - {name: 'pcp_bind_all_unreserved_ports', state: 'on'}
 
     - name: Ensure the port status with the selinux role
       include_role:
