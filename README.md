@@ -287,6 +287,8 @@ metrics_secure_logging: true
 ### metrics_pcp_push_client: {}
 
 Push local PCP archives to one collector. Requires PCP **7.2.2 or newer**.
+The role installs the OpenSSL CLI when push TLS is configured, for PCP's
+certificate validation.
 Local logging continues alongside a dedicated `pcp-push.service`.
 An empty dictionary leaves existing push settings untouched; set
 `enabled: false` explicitly to disable push. Removing the variable does not
@@ -314,6 +316,13 @@ client. Use distinct client hostnames; archives are stored under
 `/var/log/pcp/pmproxy/<hostname>`. `metrics_retention_days` also applies to pushed
 archives. Deploy collectors **before** clients, whose connectivity is checked
 before starting push. Check mode and offline builds skip runtime probing.
+
+With `metrics_manage_firewall: true`, the role opens the enabled collector's
+listener port, including a custom port. Existing pmcd firewall behavior is
+unchanged: it also opens 44321/tcp even for push clients. Push itself requires
+no incoming connection to clients. Firewall management only adds rules;
+disabling push does not close previously opened ports. Use the firewall role
+directly to remove them.
 
 | Field | Default / requirement |
 | --- | --- |
@@ -354,14 +363,244 @@ then use those values as the client's `username` and `password`. Replace the
 default metrics credentials before using authentication. SASL provisioning
 creates missing accounts but does not rotate existing account passwords.
 
+```yaml
+# Collector settings
+metrics_username: archive_push
+metrics_password: "{{ vault_archive_push_password }}"
+metrics_pcp_push_collector:
+  enabled: true
+  auth: basic
+  cert: /etc/pki/pcp/collector.crt
+  private_key: /etc/pki/pcp/collector.key
+
+# Client settings (in a separate host/group's variables)
+metrics_pcp_push_client:
+  enabled: true
+  collector_url: https://collector.example.com:44322
+  auth: basic
+  ca_cert: /etc/pki/pcp/ca.crt
+  username: archive_push
+  password: "{{ vault_archive_push_password }}"
+```
+
 For mutual TLS, add `auth: mtls` to both dictionaries, collector `ca_cert`,
 and client `cert` and `private_key`. This requires trusted client certificates
 across **all** pmproxy HTTP endpoints, including REST/Grafana consumers.
+
+```yaml
+# Collector
+metrics_pcp_push_collector:
+  enabled: true
+  auth: mtls
+  cert: /etc/pki/pcp/collector.crt
+  private_key: /etc/pki/pcp/collector.key
+  ca_cert: /etc/pki/pcp/client-ca.crt
+
+# Client (in a separate host/group's variables)
+metrics_pcp_push_client:
+  enabled: true
+  collector_url: https://collector.example.com:44322
+  auth: mtls
+  ca_cert: /etc/pki/pcp/collector-ca.crt
+  cert: /etc/pki/pcp/client.crt
+  private_key: /etc/pki/pcp/client.key
+```
 
 To disable push, set the corresponding dictionary to `{enabled: false}`.
 Local logging, existing archives, and independently requested REST access remain.
 See the [underlying PCP role documentation](roles/pcp/README.md#push-archives-to-a-collector-pcp-722-or-newer)
 for authentication boundaries, TLS requirements, and troubleshooting.
+
+### metrics_pcp_push_client_certificates: []
+
+Like Grafana TLS, push accepts certificates created by the certificate role,
+files copied from the controller, or paths to files already on each managed host.
+The following certificate-request variables select the first method. The `_src`
+variables below select the second; `cert`, `private_key`, and `ca_cert` in the
+push dictionaries select existing managed-host files when no source is supplied.
+
+Optional list of requests to `fedora.linux_system_roles.certificate` for an
+enabled mutual-TLS push client on RedHat-family hosts. The first request supplies `cert`
+and `private_key`, overriding those fields and their `_src` inputs.
+Remaining requests are issued but not selected automatically. The certificate
+role validates request fields; see its `certificate_requests` documentation.
+
+### metrics_pcp_push_collector_certificates: []
+
+Same as the client certificate list, for an enabled push collector.
+For example, issue a collector certificate through FreeIPA:
+
+```yaml
+metrics_pcp_push_collector:
+  enabled: true
+  auth: basic
+metrics_pcp_push_collector_certificates:
+  - name: collector
+    ca: ipa
+    dns: collector.example.com
+    principal: HTTP/collector.example.com@EXAMPLE.COM
+metrics_username: archive_push
+metrics_password: "{{ vault_push_password }}"
+```
+
+On clients, use the following configuration after deploying the collector:
+
+```yaml
+metrics_pcp_push_client:
+  enabled: true
+  collector_url: https://collector.example.com:44322
+  auth: basic
+  ca_cert: /etc/ipa/ca.crt
+  username: archive_push
+  password: "{{ vault_push_password }}"
+```
+
+Simple request names use `/etc/pki/tls/certs/<name>.crt` and
+`/etc/pki/tls/private/<name>.key`, matching the Grafana certificate integration.
+Absolute names use `<name>.crt` and `<name>.key` at the requested location;
+create traversable parent directories with appropriate SELinux labels first.
+The role installs PCP before issuance to create the `pcp` group. Requests
+default to `owner: root`, `group: pcp`, `mode: "0640"`. These defaults can be
+overridden, but the files and all parent directories must remain accessible
+to `pcp`. With path-only inputs, existing caller-provided files are not modified.
+
+As with Grafana, no renewal restart hook is added automatically. Renewed
+certificates take effect when `pmproxy.service` or `pcp-push.service` restarts.
+Use the certificate role's `run_after` option if you want automatic activation,
+for example `run_after: systemctl try-restart pmproxy.service` in a collector
+request. A client hook must tolerate `pcp-push.service` not existing at initial
+issuance. Requests are issued synchronously because PCP validates the files
+before starting push. If generated or copied files do not yet
+exist in check mode or an offline build, push settings are left untouched with
+an explanatory message. Reapply the role after preparing files on the booted host.
+
+The CA bundle is **not** inferred: always supply `ca_cert` or the corresponding
+`metrics_pcp_push_*_ca_cert_src`
+where required. For mutual TLS, issue client certificates too, set `auth: mtls`
+on both peers, and point each peer at the CA that issued the other's certificate.
+A shared CA such as FreeIPA is recommended across multiple hosts. The
+certificate role's `ca: self-sign` uses certmonger's local signing CA:
+distribute its **CA certificate**, not just the issued leaf certificate, to
+peers that must trust it. Different hosts normally have different local CAs.
+Disabling push does not delete certificates or cancel certificate renewal.
+
+### metrics_pcp_push_client_cert_src: ''
+
+Client certificate file on the controller to copy to an enabled push client.
+The destination is `metrics_pcp_push_client.cert`, if set; otherwise it is
+`/etc/pki/tls/certs/` plus the source basename. Ignored when
+`metrics_pcp_push_client_certificates` is nonempty.
+
+```yaml
+metrics_pcp_push_client_cert_src: files/push-client.crt
+```
+
+### metrics_pcp_push_client_private_key_src: ''
+
+Client private key on the controller. The destination is
+`metrics_pcp_push_client.private_key`, if set; otherwise it is
+`/etc/pki/tls/private/` plus the source basename. The role copies it as
+root:pcp with mode `0640` and suppresses sensitive output according to
+`metrics_secure_logging`. Ignored when client certificate requests are configured.
+
+```yaml
+metrics_pcp_push_client_private_key_src: files/push-client.key
+```
+
+### metrics_pcp_push_client_ca_cert_src: ''
+
+Collector CA bundle on the controller to copy to an enabled HTTPS push client.
+The destination is `metrics_pcp_push_client.ca_cert`, if set; otherwise it is
+`/etc/pki/tls/certs/` plus the source basename. This also works with certificates
+issued by the certificate role and does not change system-wide trust.
+
+```yaml
+metrics_pcp_push_client_ca_cert_src: files/push-ca.crt
+```
+
+### metrics_pcp_push_collector_cert_src: ''
+
+Collector certificate on the controller. The destination is
+`metrics_pcp_push_collector.cert`, if set; otherwise it is
+`/etc/pki/tls/certs/` plus the source basename. Ignored when collector
+certificate requests are configured.
+
+```yaml
+metrics_pcp_push_collector_cert_src: files/push-collector.crt
+```
+
+### metrics_pcp_push_collector_private_key_src: ''
+
+Collector private key on the controller. The destination is
+`metrics_pcp_push_collector.private_key`, if set; otherwise it is
+`/etc/pki/tls/private/` plus the source basename. Copies use root:pcp and `0640`,
+with sensitive output controlled by `metrics_secure_logging`. Ignored when
+collector certificate requests are configured.
+
+```yaml
+metrics_pcp_push_collector_private_key_src: files/push-collector.key
+```
+
+### metrics_pcp_push_collector_ca_cert_src: ''
+
+Client CA bundle on the controller to copy to an enabled mutual-TLS collector.
+The destination is `metrics_pcp_push_collector.ca_cert`, if set; otherwise it is
+`/etc/pki/tls/certs/` plus the source basename. Copies do not change system trust.
+
+```yaml
+metrics_pcp_push_collector_ca_cert_src: files/push-ca.crt
+```
+
+For example, deploy a collector with an externally created identity:
+
+```yaml
+metrics_pcp_push_collector:
+  enabled: true
+metrics_pcp_push_collector_cert_src: files/push-collector.crt
+metrics_pcp_push_collector_private_key_src: files/push-collector.key
+```
+
+Then configure each HTTPS client with its issuing CA:
+
+```yaml
+metrics_pcp_push_client:
+  enabled: true
+  collector_url: https://collector.example.com:44322
+metrics_pcp_push_client_ca_cert_src: files/push-ca.crt
+```
+
+Copied certificates and CA bundles are root:root, mode `0644`; private keys are
+root:pcp, mode `0640`. The role installs PCP first to create the `pcp` group.
+For custom destinations, prepare parent directories with suitable permissions
+and SELinux labels. Existing parent directory permissions are not loosened.
+Use distinct source basenames for different identities on a combined
+client/collector host, or give them distinct explicit destination paths.
+
+Precedence is: certificate requests choose the cert/key and ignore cert/key
+sources and paths; otherwise `_src` files are copied to explicit dictionary
+paths or the basename-derived defaults. Without requests or `_src`, dictionary
+paths refer to existing files. CA sources remain independent of issuance.
+When disabling push, also unset certificate requests and `_src` inputs.
+Disabling push does not delete copied TLS files.
+
+### metrics_grafana_pmproxy_url
+
+Optional outgoing pmproxy URL for provisioned Grafana PCP datasources, with
+**no default** in the metrics role. When omitted, the underlying Grafana role
+uses its local endpoint, including the port of a known role-managed collector.
+This is independent of Grafana web-server certificate settings.
+
+```yaml
+metrics_graph_service: true
+metrics_grafana_pmproxy_url: https://query.example.com:44322
+```
+
+HTTPS uses the Grafana host's system trust store; install private CA trust
+before configuring the endpoint. Managed datasources do not support client
+certificates. A known local mutual-TLS collector is rejected: select a
+compatible query endpoint instead. Remote endpoint authentication policies
+cannot be detected automatically. Setting this URL does not deploy the remote
+query service.
 
 ## Example Playbook
 
