@@ -79,3 +79,8 @@ metrics_grafana_private_key: ""
 metrics_grafana_cert_src: ""
 metrics_grafana_private_key_src: ""
 metrics_secure_logging: true
+
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+# Empty dictionaries leave existing push deployments untouched.
+metrics_pcp_push_client: {}
+metrics_pcp_push_collector: {}
