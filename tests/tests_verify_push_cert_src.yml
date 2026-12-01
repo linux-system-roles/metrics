@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: MIT
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+---
+- name: Verify controller-provided push TLS files
+  hosts: all
+  vars:
+    pcp_fail_if_too_old: false
+    pcp_pmlogger_interval: 1
+    metrics_manage_firewall: false
+    metrics_username: metrics_push_src_test
+    metrics_password: "{{ pcptest_pw }}"
+    __metrics_push_src_targets:
+      - /etc/pki/tls/certs/metrics-push-src-ca.crt
+      - /etc/pki/tls/certs/metrics-push-src-client.crt
+      - /etc/pki/tls/certs/metrics-push-src-collector.crt
+      - /etc/pki/tls/certs/metrics-push-src-target.crt
+      - /etc/pki/tls/certs/metrics-push-src-client-ca.crt
+      - /etc/pki/tls/private/metrics-push-src-client.key
+      - /etc/pki/tls/private/metrics-push-src-collector.key
+      - /etc/pki/tls/private/metrics-push-src-target.key
+  pre_tasks:
+    - name: Save initial service state
+      ansible.builtin.import_tasks: get_services_state.yml
+
+  tasks:
+    - name: Exercise controller TLS file inputs
+      block:
+        - name: Check PCP support before preparing controller files
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_collector: {enabled: true}
+
+        - name: Create controller TLS fixtures
+          ansible.builtin.include_tasks: prepare_push_test_files.yml
+
+        - name: Configure HTTPS with Basic authentication and default copy paths
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_collector: {enabled: true, auth: basic}
+            metrics_pcp_push_collector_cert_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-collector.crt"
+            metrics_pcp_push_collector_private_key_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-collector.key"
+            metrics_pcp_push_client:
+              enabled: true
+              collector_url: https://localhost:44322
+              auth: basic
+              username: "{{ metrics_username }}"
+              password: "{{ metrics_password }}"
+            metrics_pcp_push_client_ca_cert_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
+
+        - name: Verify Basic push receives new samples
+          ansible.builtin.include_tasks: check_push.yml
+
+        - name: Configure mutual TLS with both default and explicit destinations
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars: &push_src_mtls
+            metrics_pcp_push_collector:
+              enabled: true
+              auth: mtls
+              cert: /etc/pki/tls/certs/metrics-push-src-target.crt
+              private_key: /etc/pki/tls/private/metrics-push-src-target.key
+            metrics_pcp_push_collector_cert_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-collector.crt"
+            metrics_pcp_push_collector_private_key_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-collector.key"
+            metrics_pcp_push_collector_ca_cert_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
+            metrics_pcp_push_client:
+              enabled: true
+              collector_url: https://localhost:44322
+              auth: mtls
+              ca_cert: /etc/pki/tls/certs/metrics-push-src-client-ca.crt
+            metrics_pcp_push_client_cert_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-client.crt"
+            metrics_pcp_push_client_private_key_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-client.key"
+            metrics_pcp_push_client_ca_cert_src: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
+
+        - name: Verify mutual TLS receives new samples
+          ansible.builtin.include_tasks: check_push.yml
+
+        - name: Apply identical controller files again
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars: *push_src_mtls
+
+        - name: Require copied-file push configuration to be idempotent
+          ansible.builtin.assert:
+            that:
+              - not __pcp_push_client_changed
+              - not __pcp_push_collector_result.changed
+
+        - name: Inspect copied TLS file permissions
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop: "{{ __metrics_push_src_targets }}"
+          register: __metrics_push_src_stats
+
+        - name: Verify public files and private keys have the intended access
+          ansible.builtin.assert:
+            that:
+              - item.stat.pw_name == 'root'
+              - item.stat.gr_name == ('pcp' if item.item.endswith('.key') else 'root')
+              - item.stat.mode == ('0640' if item.item.endswith('.key') else '0644')
+          loop: "{{ __metrics_push_src_stats.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+      rescue:
+        - name: Handle failure case
+          include_tasks: handle_test_failure.yml
+
+      always:
+        - name: Disable test push services
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_client: {enabled: false}
+            metrics_pcp_push_collector: {enabled: false}
+          tags: tests::cleanup
+
+        - name: Remove copied test TLS files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: "{{ __metrics_push_src_targets }}"
+          tags: tests::cleanup
+
+        - name: Remove controller test directory
+          ansible.builtin.file:
+            path: "{{ __metrics_push_src_tmp.path }}"
+            state: absent
+          delegate_to: localhost
+          become: false
+          vars:
+            ansible_python_interpreter: "{{ ansible_playbook_python }}"
+          when: __metrics_push_src_tmp.path is defined
+          tags: tests::cleanup
+
+        - name: List SASL account names for cleanup
+          ansible.builtin.command: sasldblistusers2 -f /etc/pcp/passwd.db
+          changed_when: false
+          failed_when: false
+          register: __metrics_push_src_accounts
+          tags: tests::cleanup
+
+        - name: Remove the test SASL account
+          ansible.builtin.command: >-
+            saslpasswd2 -d -f /etc/pcp/passwd.db {{ metrics_username }}
+          changed_when: true
+          when: >-
+            __metrics_push_src_accounts.stdout is
+            search('(?m)^' ~ metrics_username ~ '(@[^:]+)?:')
+          no_log: "{{ metrics_secure_logging | default(true) }}"
+          tags: tests::cleanup
+
+        - name: Remove the test system account
+          ansible.builtin.user:
+            name: "{{ metrics_username }}"
+            state: absent
+          tags: tests::cleanup
+
+        - name: Restore initial service state
+          ansible.builtin.import_tasks: restore_services_state.yml
