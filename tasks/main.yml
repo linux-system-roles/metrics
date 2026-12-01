@@ -122,7 +122,9 @@
     pcp_target_hosts: "{{ metrics_monitored_hosts }}"
     pcp_optional_agents: "{{ (__metrics_domains + metrics_optional_domains) | unique | list }}"
     # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
-    pcp_optional_packages: "{{ metrics_optional_packages }}"
+    pcp_optional_packages: >-
+      {{ (metrics_optional_packages + (['openssl'] if __metrics_pcp_push_tls else [])) |
+         unique | list }}
     pcp_accounts: "{{ __metrics_accounts }}"
     pcp_push_client: "{{ {} if __metrics_pcp_push_certificates_pending else __metrics_pcp_push_client }}"
     pcp_push_collector: "{{ {} if __metrics_pcp_push_certificates_pending else __metrics_pcp_push_collector }}"
