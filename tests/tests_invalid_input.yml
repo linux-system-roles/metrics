@@ -339,6 +339,120 @@
               assert_role_vars should reject metrics_optional_packages
               when given a string value
 
+        # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+        - name: Assert rejects push certificate requests as a string
+          block:
+            - name: Run role with push certificate requests as a string
+              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+              vars:
+                metrics_pcp_push_client_certificates: not_a_list
+          rescue:
+            - name: Mark push certificate requests string rejected
+              ansible.builtin.set_fact:
+                __invalid_input_push_certificates_type_failed: true
+              when:
+                - >-
+                  'metrics_pcp_push_client_certificates must be a list of certificate request dictionaries' in
+                  __invalid_input_failure_messages
+
+        - name: Assert push certificate requests as string were rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                __invalid_input_push_certificates_type_failed
+                | default(false)
+            fail_msg: >-
+              assert_role_vars should reject
+              metrics_pcp_push_client_certificates when given a string value
+
+        - name: Assert rejects client certificate requests without push
+          block:
+            - name: Run role with client certificate requests but no client
+              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+              vars:
+                metrics_pcp_push_client_certificates:
+                  - {name: unused, ca: self-sign}
+          rescue:
+            - name: Mark client certificate requests without push rejected
+              ansible.builtin.set_fact:
+                __invalid_input_push_client_certificates_failed: true
+              when:
+                - >-
+                  'metrics_pcp_push_client_certificates is set, but metrics_pcp_push_client.enabled is not true' in
+                  __invalid_input_failure_messages
+
+        - name: Assert client certificate requests without push were rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                __invalid_input_push_client_certificates_failed
+                | default(false)
+            fail_msg: >-
+              assert_role_vars should reject client certificate requests
+              unless metrics_pcp_push_client is enabled
+
+        - name: Assert rejects collector certificate requests without push
+          block:
+            - name: Run role with collector certificate requests but no collector
+              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+              vars:
+                metrics_pcp_push_collector_certificates:
+                  - {name: unused, ca: self-sign}
+          rescue:
+            - name: Mark collector certificate requests without push rejected
+              ansible.builtin.set_fact:
+                __invalid_input_push_collector_certificates_failed: true
+              when:
+                - >-
+                  'metrics_pcp_push_collector_certificates is set, but metrics_pcp_push_collector.enabled is not true' in
+                  __invalid_input_failure_messages
+
+        - name: Assert collector certificate requests without push were rejected
+          ansible.builtin.assert:
+            that:
+              - >-
+                __invalid_input_push_collector_certificates_failed
+                | default(false)
+            fail_msg: >-
+              assert_role_vars should reject collector certificate requests
+              unless metrics_pcp_push_collector is enabled
+
+        - name: Assert rejects client controller files without push
+          block:
+            - name: Run role with client key source but no enabled client
+              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+              vars:
+                metrics_pcp_push_client_private_key_src: unused.key
+          rescue:
+            - name: Record rejection of disabled client source
+              ansible.builtin.set_fact:
+                __invalid_input_push_client_source_failed: true
+              when: >-
+                'metrics_pcp_push_client_private_key_src is set, but metrics_pcp_push_client.enabled is not true'
+                in __invalid_input_failure_messages
+
+        - name: Require disabled client source to be rejected
+          ansible.builtin.assert:
+            that: __invalid_input_push_client_source_failed | default(false)
+
+        - name: Assert rejects collector controller files without push
+          block:
+            - name: Run role with collector CA source but no enabled collector
+              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+              vars:
+                metrics_pcp_push_collector_ca_cert_src: unused.crt
+          rescue:
+            - name: Record rejection of disabled collector source
+              ansible.builtin.set_fact:
+                __invalid_input_push_collector_source_failed: true
+              when: >-
+                'metrics_pcp_push_collector_ca_cert_src is set, but metrics_pcp_push_collector.enabled is not true'
+                in __invalid_input_failure_messages
+
+        - name: Require disabled collector source to be rejected
+          ansible.builtin.assert:
+            that: __invalid_input_push_collector_source_failed | default(false)
+
       always:
         - name: Clear test facts
           ansible.builtin.set_fact:
@@ -355,4 +469,9 @@
             __invalid_input_push_client_type_failed:
             __invalid_input_push_collector_type_failed:
             __invalid_input_push_auth_choice_failed:
+            __invalid_input_push_certificates_type_failed:
+            __invalid_input_push_client_certificates_failed:
+            __invalid_input_push_collector_certificates_failed:
+            __invalid_input_push_client_source_failed:
+            __invalid_input_push_collector_source_failed:
           tags: tests::cleanup
