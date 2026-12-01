@@ -16,6 +16,19 @@
     distribution_version: "{{ ansible_facts['distribution_version'] }}"
     write_log_file: "{{ __metrics_write_log_file }}"
 
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+- name: Determine if system is ostree and set flag
+  when: not __metrics_is_ostree is defined
+  block:
+    - name: Check if system is ostree
+      stat:
+        path: /run/ostree-booted
+      register: __ostree_booted_stat
+
+    - name: Set flag to indicate system is ostree
+      set_fact:
+        __metrics_is_ostree: "{{ __ostree_booted_stat.stat.exists }}"
+
 - name: Determine if system is booted with systemd
   when: __metrics_is_booted is not defined
   block:
