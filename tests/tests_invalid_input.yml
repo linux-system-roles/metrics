@@ -453,6 +453,60 @@
           ansible.builtin.assert:
             that: __invalid_input_push_collector_source_failed | default(false)
 
+        # ====================================================
+        # Section 4: push settings rejected by the PCP role
+        # ====================================================
+        - name: PCP role rejects Basic authentication over plain HTTP
+          block:
+            - name: Run role with Basic authentication over plain HTTP
+              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+              vars:
+                metrics_pcp_push_client:
+                  enabled: true
+                  collector_url: http://localhost:44322
+                  auth: basic
+                  username: invalid_input_test
+                  password: invalid_input_test
+          rescue:
+            - name: Mark Basic authentication over plain HTTP rejected
+              ansible.builtin.set_fact:
+                __invalid_input_push_basic_http_failed: true
+              when:
+                - >-
+                  'Invalid pcp_push_client' in
+                  __invalid_input_failure_messages
+
+        - name: Assert Basic authentication over plain HTTP was rejected
+          ansible.builtin.assert:
+            that:
+              - __invalid_input_push_basic_http_failed | default(false)
+            fail_msg: >-
+              The PCP role should reject Basic authentication without HTTPS
+
+        - name: PCP role rejects an invalid collector port
+          block:
+            - name: Run role with collector port 0
+              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+              vars:
+                metrics_pcp_push_collector:
+                  enabled: true
+                  port: 0
+          rescue:
+            - name: Mark invalid collector port rejected
+              ansible.builtin.set_fact:
+                __invalid_input_push_port_failed: true
+              when:
+                - >-
+                  'Invalid pcp_push_collector' in
+                  __invalid_input_failure_messages
+
+        - name: Assert invalid collector port was rejected
+          ansible.builtin.assert:
+            that:
+              - __invalid_input_push_port_failed | default(false)
+            fail_msg: >-
+              The PCP role should reject collector port 0
+
       always:
         - name: Clear test facts
           ansible.builtin.set_fact:
@@ -472,6 +526,8 @@
             __invalid_input_push_certificates_type_failed:
             __invalid_input_push_client_certificates_failed:
             __invalid_input_push_collector_certificates_failed:
+            __invalid_input_push_basic_http_failed:
+            __invalid_input_push_port_failed:
             __invalid_input_push_client_source_failed:
             __invalid_input_push_collector_source_failed:
           tags: tests::cleanup
