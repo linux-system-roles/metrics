@@ -22,6 +22,90 @@ __metrics_write_log_file: false
 __metrics_grafana_cert_dir: /etc/pki/tls/certs
 __metrics_grafana_private_key_dir: /etc/pki/tls/private
 
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+# Certificate requests take precedence over supplied cert/key paths and sources.
+# Otherwise an explicit path is also the destination for a controller file.
+__metrics_pcp_push_client_files:
+  cert: >-
+    {{ (metrics_pcp_push_client_certificates[0].name ~ '.crt'
+        if metrics_pcp_push_client_certificates[0].name.startswith('/')
+        else __metrics_grafana_cert_dir ~ '/' ~ metrics_pcp_push_client_certificates[0].name ~ '.crt')
+       if metrics_pcp_push_client_certificates | length > 0
+       else metrics_pcp_push_client.cert if metrics_pcp_push_client.cert | default('') | length > 0
+       else __metrics_grafana_cert_dir ~ '/' ~ (metrics_pcp_push_client_cert_src | basename)
+       if metrics_pcp_push_client_cert_src | length > 0 else '' }}
+  private_key: >-
+    {{ (metrics_pcp_push_client_certificates[0].name ~ '.key'
+        if metrics_pcp_push_client_certificates[0].name.startswith('/')
+        else __metrics_grafana_private_key_dir ~ '/' ~ metrics_pcp_push_client_certificates[0].name ~ '.key')
+       if metrics_pcp_push_client_certificates | length > 0
+       else metrics_pcp_push_client.private_key if metrics_pcp_push_client.private_key | default('') | length > 0
+       else __metrics_grafana_private_key_dir ~ '/' ~ (metrics_pcp_push_client_private_key_src | basename)
+       if metrics_pcp_push_client_private_key_src | length > 0 else '' }}
+  ca_cert: >-
+    {{ metrics_pcp_push_client.ca_cert if metrics_pcp_push_client.ca_cert | default('') | length > 0
+       else __metrics_grafana_cert_dir ~ '/' ~ (metrics_pcp_push_client_ca_cert_src | basename)
+       if metrics_pcp_push_client_ca_cert_src | length > 0 else '' }}
+__metrics_pcp_push_collector_files:
+  cert: >-
+    {{ (metrics_pcp_push_collector_certificates[0].name ~ '.crt'
+        if metrics_pcp_push_collector_certificates[0].name.startswith('/')
+        else __metrics_grafana_cert_dir ~ '/' ~ metrics_pcp_push_collector_certificates[0].name ~ '.crt')
+       if metrics_pcp_push_collector_certificates | length > 0
+       else metrics_pcp_push_collector.cert if metrics_pcp_push_collector.cert | default('') | length > 0
+       else __metrics_grafana_cert_dir ~ '/' ~ (metrics_pcp_push_collector_cert_src | basename)
+       if metrics_pcp_push_collector_cert_src | length > 0 else '' }}
+  private_key: >-
+    {{ (metrics_pcp_push_collector_certificates[0].name ~ '.key'
+        if metrics_pcp_push_collector_certificates[0].name.startswith('/')
+        else __metrics_grafana_private_key_dir ~ '/' ~ metrics_pcp_push_collector_certificates[0].name ~ '.key')
+       if metrics_pcp_push_collector_certificates | length > 0
+       else metrics_pcp_push_collector.private_key if metrics_pcp_push_collector.private_key | default('') | length > 0
+       else __metrics_grafana_private_key_dir ~ '/' ~ (metrics_pcp_push_collector_private_key_src | basename)
+       if metrics_pcp_push_collector_private_key_src | length > 0 else '' }}
+  ca_cert: >-
+    {{ metrics_pcp_push_collector.ca_cert if metrics_pcp_push_collector.ca_cert | default('') | length > 0
+       else __metrics_grafana_cert_dir ~ '/' ~ (metrics_pcp_push_collector_ca_cert_src | basename)
+       if metrics_pcp_push_collector_ca_cert_src | length > 0 else '' }}
+__metrics_pcp_push_client: >-
+  {{ metrics_pcp_push_client | combine(__metrics_pcp_push_client_files |
+     dict2items | rejectattr('value', 'equalto', '') | items2dict) }}
+__metrics_pcp_push_collector: >-
+  {{ metrics_pcp_push_collector | combine(__metrics_pcp_push_collector_files |
+     dict2items | rejectattr('value', 'equalto', '') | items2dict) }}
+
+__metrics_pcp_push_file_sources:
+  - kind: client
+    field: cert
+    src: "{{ metrics_pcp_push_client_cert_src }}"
+    dest: "{{ __metrics_pcp_push_client_files.cert }}"
+    copy_file: "{{ metrics_pcp_push_client_certificates | length == 0 }}"
+  - kind: client
+    field: private_key
+    src: "{{ metrics_pcp_push_client_private_key_src }}"
+    dest: "{{ __metrics_pcp_push_client_files.private_key }}"
+    copy_file: "{{ metrics_pcp_push_client_certificates | length == 0 }}"
+  - kind: client
+    field: ca_cert
+    src: "{{ metrics_pcp_push_client_ca_cert_src }}"
+    dest: "{{ __metrics_pcp_push_client_files.ca_cert }}"
+    copy_file: true
+  - kind: collector
+    field: cert
+    src: "{{ metrics_pcp_push_collector_cert_src }}"
+    dest: "{{ __metrics_pcp_push_collector_files.cert }}"
+    copy_file: "{{ metrics_pcp_push_collector_certificates | length == 0 }}"
+  - kind: collector
+    field: private_key
+    src: "{{ metrics_pcp_push_collector_private_key_src }}"
+    dest: "{{ __metrics_pcp_push_collector_files.private_key }}"
+    copy_file: "{{ metrics_pcp_push_collector_certificates | length == 0 }}"
+  - kind: collector
+    field: ca_cert
+    src: "{{ metrics_pcp_push_collector_ca_cert_src }}"
+    dest: "{{ __metrics_pcp_push_collector_files.ca_cert }}"
+    copy_file: true
+
 # BEGIN - DO NOT EDIT THIS BLOCK - rh distros variables
 # Ansible distribution identifiers that the role treats like RHEL
 __metrics_rh_distros:

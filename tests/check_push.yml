@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+---
+- name: Wait for collector and loggers to be running
+  ansible.builtin.service_facts:
+  no_log: "{{ ansible_verbosity < 3 }}"
+  register: __metrics_push_test_services
+  until:
+    - >-
+      __metrics_push_test_services.ansible_facts.services.get('pmproxy.service', {}).get('state', '') == 'running'
+    - >-
+      __metrics_push_test_services.ansible_facts.services.get('pcp-push.service', {}).get('state', '') == 'running'
+    - >-
+      __metrics_push_test_services.ansible_facts.services.get('pmlogger.service', {}).get('state', '') == 'running'
+  retries: 12
+  delay: 5
+
+- name: Require collector, push logger, and local logger to run
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.services['pmproxy.service'].state == 'running'
+      - ansible_facts.services['pcp-push.service'].state == 'running'
+      - ansible_facts.services['pmlogger.service'].state == 'running'
+
+# The collector names each directory after the hostname recorded in the
+# pushed archive, which can differ from ansible_facts.hostname.
+- name: Find pushed archives
+  ansible.builtin.find:
+    paths: /var/log/pcp/pmproxy
+    patterns: '*.0'
+    recurse: true
+  register: __metrics_push_test_archives
+  until: __metrics_push_test_archives.matched > 0
+  retries: 30
+  delay: 5
+
+- name: Select the newest pushed archive
+  ansible.builtin.set_fact:
+    __metrics_push_test_archive: >-
+      {{ (__metrics_push_test_archives.files |
+          sort(attribute='mtime', reverse=true) | first).path }}
+
+- name: Record initial archive size
+  ansible.builtin.stat:
+    path: "{{ __metrics_push_test_archive }}"
+  register: __metrics_push_test_initial
+
+- name: Require new samples to arrive
+  ansible.builtin.stat:
+    path: "{{ __metrics_push_test_archive }}"
+  register: __metrics_push_test_later
+  until: __metrics_push_test_later.stat.size > __metrics_push_test_initial.stat.size
+  retries: 30
+  delay: 5
