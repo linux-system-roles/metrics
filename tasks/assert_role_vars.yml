@@ -1,5 +1,19 @@
 # SPDX-License-Identifier: MIT
 ---
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+- name: Require push dictionaries
+  ansible.builtin.assert:
+    that: item.value is mapping
+    fail_msg: "{{ item.key }} must be a dictionary"
+  loop:
+    - key: metrics_pcp_push_client
+      value: "{{ metrics_pcp_push_client }}"
+    - key: metrics_pcp_push_collector
+      value: "{{ metrics_pcp_push_collector }}"
+  loop_control:
+    label: "{{ item.key }}"
+  no_log: "{{ metrics_secure_logging }}"
+
 - name: Assert metrics_username is a string
   ansible.builtin.assert:
     that:
