@@ -106,6 +106,13 @@ __metrics_pcp_push_file_sources:
     dest: "{{ __metrics_pcp_push_collector_files.ca_cert }}"
     copy_file: true
 
+# Upstream TLS file validation invokes the OpenSSL CLI, not just libssl.
+__metrics_pcp_push_tls: >-
+  {{ (metrics_pcp_push_client.enabled | default(false) | bool and
+      (metrics_pcp_push_client.collector_url | default('')).startswith('https://')) or
+     (metrics_pcp_push_collector.enabled | default(false) | bool and
+      __metrics_pcp_push_collector.cert | default('') | length > 0) }}
+
 # BEGIN - DO NOT EDIT THIS BLOCK - rh distros variables
 # Ansible distribution identifiers that the role treats like RHEL
 __metrics_rh_distros:
