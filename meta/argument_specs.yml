@@ -181,3 +181,72 @@ argument_specs:
           Whether to suppress potentially sensitive output from tasks
           that handle credentials and secrets by setting `no_log`. Set
           to `false` only for debugging credential handling.
+      # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+      metrics_pcp_push_client:
+        type: dict
+        default: {}
+        description: >
+          Push local archives to one collector using PCP 7.2.2 or newer.
+          An empty dictionary leaves existing push configuration untouched.
+          Set enabled to false explicitly to remove managed client settings.
+        options:
+          enabled:
+            type: bool
+            default: false
+            description: Whether to enable the dedicated push logger.
+          auth:
+            type: str
+            default: none
+            choices: [none, basic, mtls]
+            description: Authentication policy; basic and mtls require HTTPS.
+          collector_url:
+            type: str
+            description: HTTP or HTTPS collector URL; required when enabled.
+          ca_cert:
+            type: str
+            description: Existing client-side PEM CA bundle; required for HTTPS.
+          cert:
+            type: str
+            description: Existing client certificate path; required for mtls.
+          private_key:
+            type: str
+            description: Existing client private key path; required for mtls.
+          username:
+            type: str
+            description: SASL account on the collector; required for basic.
+          password:
+            type: str
+            no_log: true
+            description: SASL password on the collector; required for basic.
+      metrics_pcp_push_collector:
+        type: dict
+        default: {}
+        description: >
+          Receive pushed archives using PCP 7.2.2 or newer, independently
+          of the query service. An empty dictionary leaves push untouched.
+          Set enabled to false explicitly to remove managed collector settings.
+        options:
+          enabled:
+            type: bool
+            default: false
+            description: Whether to enable archive push reception in pmproxy.
+          auth:
+            type: str
+            default: none
+            choices: [none, basic, mtls]
+            description: >
+              Authentication policy. Basic protects push endpoints; mtls
+              requires client certificates across pmproxy HTTP endpoints.
+          port:
+            type: int
+            default: 44322
+            description: TCP listener port shared by push and REST consumers.
+          ca_cert:
+            type: str
+            description: Existing collector-side trusted client CA bundle for mtls.
+          cert:
+            type: str
+            description: Collector certificate path; required for basic or mtls.
+          private_key:
+            type: str
+            description: Collector private key path; required with cert.

@@ -110,6 +110,10 @@
     pcp_optional_agents: "{{ (__metrics_domains + metrics_optional_domains) | unique | list }}"
     pcp_optional_packages: "{{ metrics_optional_packages }}"
     pcp_accounts: "{{ __metrics_accounts }}"
+    # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+    pcp_push_client: "{{ metrics_pcp_push_client }}"
+    pcp_push_collector: "{{ metrics_pcp_push_collector }}"
+    pcp_secure_logging: "{{ metrics_secure_logging }}"
     pcp_rest_api: "{{ metrics_query_service | bool or
                       metrics_graph_service | bool }}"
   include_role:

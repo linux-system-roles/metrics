@@ -166,6 +166,77 @@
                   argument_specs should reject metrics_secure_logging with
                   a non-boolean type
 
+            # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+            - name: Argument specs reject non-dict metrics_pcp_push_client
+              block:
+                - name: Run role with non-dict metrics_pcp_push_client
+                  ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+                  vars:
+                    metrics_pcp_push_client: [invalid]
+              rescue:
+                - name: Mark invalid metrics_pcp_push_client rejected
+                  ansible.builtin.set_fact:
+                    __invalid_input_push_client_type_failed: true
+                  when:
+                    - >-
+                      "argument 'metrics_pcp_push_client' is of type" in
+                      __invalid_input_failure_messages
+
+            - name: Assert invalid metrics_pcp_push_client type was rejected
+              ansible.builtin.assert:
+                that:
+                  - __invalid_input_push_client_type_failed | default(false)
+                fail_msg: >-
+                  argument_specs should reject metrics_pcp_push_client with
+                  a non-dict type
+
+            - name: Argument specs reject non-dict metrics_pcp_push_collector
+              block:
+                - name: Run role with non-dict metrics_pcp_push_collector
+                  ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+                  vars:
+                    metrics_pcp_push_collector: [invalid]
+              rescue:
+                - name: Mark invalid metrics_pcp_push_collector rejected
+                  ansible.builtin.set_fact:
+                    __invalid_input_push_collector_type_failed: true
+                  when:
+                    - >-
+                      "argument 'metrics_pcp_push_collector' is of type" in
+                      __invalid_input_failure_messages
+
+            - name: Assert invalid metrics_pcp_push_collector type was rejected
+              ansible.builtin.assert:
+                that:
+                  - __invalid_input_push_collector_type_failed | default(false)
+                fail_msg: >-
+                  argument_specs should reject metrics_pcp_push_collector
+                  with a non-dict type
+
+            - name: Argument specs reject invalid push auth choice
+              block:
+                - name: Run role with invalid metrics_pcp_push_client auth
+                  ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+                  vars:
+                    metrics_pcp_push_client:
+                      auth: invalid
+              rescue:
+                - name: Mark invalid push auth choice rejected
+                  ansible.builtin.set_fact:
+                    __invalid_input_push_auth_choice_failed: true
+                  when:
+                    - >-
+                      'value of auth must be one of: none, basic, mtls, got: invalid' in
+                      __invalid_input_failure_messages
+
+            - name: Assert invalid push auth choice was rejected
+              ansible.builtin.assert:
+                that:
+                  - __invalid_input_push_auth_choice_failed | default(false)
+                fail_msg: >-
+                  argument_specs should reject metrics_pcp_push_client auth
+                  value 'invalid'
+
         # ====================================================
         # Section 3: assert_role_vars validation (all versions)
         # ====================================================
@@ -281,4 +352,7 @@
             __invalid_input_monitored_hosts_string_failed:
             __invalid_input_optional_domains_string_failed:
             __invalid_input_optional_packages_string_failed:
+            __invalid_input_push_client_type_failed:
+            __invalid_input_push_collector_type_failed:
+            __invalid_input_push_auth_choice_failed:
           tags: tests::cleanup

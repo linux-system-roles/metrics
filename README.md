@@ -283,6 +283,86 @@ logs, so it should only be used in development or troubleshooting scenarios.
 metrics_secure_logging: true
 ```
 
+<!-- Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5 -->
+### metrics_pcp_push_client: {}
+
+Push local PCP archives to one collector. Requires PCP **7.2.2 or newer**.
+Local logging continues alongside a dedicated `pcp-push.service`.
+An empty dictionary leaves existing push settings untouched; set
+`enabled: false` explicitly to disable push. Removing the variable does not
+disable an existing deployment. Archives are preserved when push is disabled.
+
+| Field | Default / requirement |
+| --- | --- |
+| `enabled` | `false` |
+| `auth` | `none`; choices: `none`, `basic`, `mtls` |
+| `collector_url` | Required when enabled; `http://host[:port]` or `https://host[:port]` |
+| `ca_cert` | Existing managed-host PEM CA bundle; required for HTTPS |
+| `cert`, `private_key` | Existing managed-host certificate/key paths; required for `mtls` |
+| `username`, `password` | Required for `basic`; use Ansible Vault for passwords |
+
+A URL without a port uses 44322. Credentials, non-root paths, query strings,
+and fragments are not allowed in the URL. HTTPS verifies the CA, certificate
+validity, and hostname, without an insecure fallback. Keys must be unencrypted
+and readable by `pcp`, including traversal of parent directories.
+
+### metrics_pcp_push_collector: {}
+
+Receive archives from multiple clients through pmproxy, independently of
+`metrics_query_service`. Empty and disabled dictionaries behave as for the
+client. Use distinct client hostnames; archives are stored under
+`/var/log/pcp/pmproxy/<hostname>`. `metrics_retention_days` also applies to pushed
+archives. Deploy collectors **before** clients, whose connectivity is checked
+before starting push. Check mode and offline builds skip runtime probing.
+
+| Field | Default / requirement |
+| --- | --- |
+| `enabled` | `false` |
+| `auth` | `none`; choices: `none`, `basic`, `mtls` |
+| `port` | `44322`; shared with pmproxy REST consumers |
+| `cert`, `private_key` | Together enable TLS; required for `basic` and `mtls` |
+| `ca_cert` | Existing trusted client CA bundle; required for `mtls` |
+
+For plaintext on a trusted network, run these plays in order:
+
+```yaml
+- name: Configure collectors
+  hosts: collectors
+  roles:
+    - role: fedora.linux_system_roles.metrics
+      vars:
+        metrics_pcp_push_collector:
+          enabled: true
+
+- name: Configure clients
+  hosts: clients
+  roles:
+    - role: fedora.linux_system_roles.metrics
+      vars:
+        metrics_pcp_push_client:
+          enabled: true
+          collector_url: http://collector.example.com:44322
+```
+
+For verified HTTPS, set collector `cert` and `private_key`, use an `https://`
+client URL matching the certificate SAN, and set client `ca_cert`.
+HTTPS alone does not disable plaintext on the collector listener.
+
+For Basic authentication, add `auth: basic` to both dictionaries. Set
+`metrics_username` and a Vault-backed `metrics_password` on the collector,
+then use those values as the client's `username` and `password`. Replace the
+default metrics credentials before using authentication. SASL provisioning
+creates missing accounts but does not rotate existing account passwords.
+
+For mutual TLS, add `auth: mtls` to both dictionaries, collector `ca_cert`,
+and client `cert` and `private_key`. This requires trusted client certificates
+across **all** pmproxy HTTP endpoints, including REST/Grafana consumers.
+
+To disable push, set the corresponding dictionary to `{enabled: false}`.
+Local logging, existing archives, and independently requested REST access remain.
+See the [underlying PCP role documentation](roles/pcp/README.md#push-archives-to-a-collector-pcp-722-or-newer)
+for authentication boundaries, TLS requirements, and troubleshooting.
+
 ## Example Playbook
 
 Basic metric recording setup for each managed host only, with one
