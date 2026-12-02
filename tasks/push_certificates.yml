@@ -11,9 +11,9 @@
   ansible.builtin.include_tasks: push_certificate_requests.yml
   loop:
     - kind: client
-      requests: "{{ metrics_pcp_push_client_certificates }}"
+      requests: "{{ __metrics_pcp_push_client_requests }}"
     - kind: collector
-      requests: "{{ metrics_pcp_push_collector_certificates }}"
+      requests: "{{ __metrics_pcp_push_collector_requests }}"
   loop_control:
     loop_var: __metrics_push_certificate
     label: "{{ __metrics_push_certificate.kind }}"
@@ -40,9 +40,9 @@
     get_checksum: false
   loop: >-
     {{ ((__metrics_pcp_push_client_files.values() | list
-         if metrics_pcp_push_client.enabled | default(false) | bool else []) +
+         if __metrics_pcp_push_client_input.enabled | default(false) | bool else []) +
         (__metrics_pcp_push_collector_files.values() | list
-         if metrics_pcp_push_collector.enabled | default(false) | bool else [])) |
+         if __metrics_pcp_push_collector_input.enabled | default(false) | bool else [])) |
        reject('equalto', '') | unique | list }}
   register: __metrics_push_certificate_files
 

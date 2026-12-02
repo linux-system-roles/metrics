@@ -111,8 +111,8 @@
 - name: Prepare certificates for PCP push
   include_tasks: push_certificates.yml
   when: >-
-    metrics_pcp_push_client_certificates | length > 0 or
-    metrics_pcp_push_collector_certificates | length > 0 or
+    __metrics_pcp_push_client_requests | length > 0 or
+    __metrics_pcp_push_collector_requests | length > 0 or
     __metrics_pcp_push_file_sources | selectattr('src') | list | length > 0
 
 - name: Setup metric collection service.
