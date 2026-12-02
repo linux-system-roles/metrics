@@ -181,6 +181,9 @@
                     - >-
                       "argument 'metrics_pcp_push_client' is of type" in
                       __invalid_input_failure_messages
+                    - >-
+                      'unable to convert to dict' in
+                      __invalid_input_failure_messages
 
             - name: Assert invalid metrics_pcp_push_client type was rejected
               ansible.builtin.assert:
@@ -203,6 +206,9 @@
                   when:
                     - >-
                       "argument 'metrics_pcp_push_collector' is of type" in
+                      __invalid_input_failure_messages
+                    - >-
+                      'unable to convert to dict' in
                       __invalid_input_failure_messages
 
             - name: Assert invalid metrics_pcp_push_collector type was rejected
@@ -236,6 +242,52 @@
                 fail_msg: >-
                   argument_specs should reject metrics_pcp_push_client auth
                   value 'invalid'
+
+            - name: Argument specs reject push certificate requests as a string
+              block:
+                - name: Run role with push certificate requests as a string
+                  ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+                  vars:
+                    metrics_pcp_push_client_certificates: not_a_list
+              rescue:
+                - name: Mark push certificate request elements rejected
+                  ansible.builtin.set_fact:
+                    __invalid_input_push_certificates_type_failed: true
+                  when:
+                    - >-
+                      'metrics_pcp_push_client_certificates' in
+                      __invalid_input_failure_messages
+                    - >-
+                      'unable to convert to dict' in
+                      __invalid_input_failure_messages
+
+            - name: Assert push certificate requests as string were rejected
+              ansible.builtin.assert:
+                that: __invalid_input_push_certificates_type_failed | default(false)
+                fail_msg: >-
+                  argument_specs should reject non-dictionary certificate requests
+
+            - name: Argument specs reject a non-list collector certificate request
+              block:
+                - name: Run role with collector certificate requests as a dictionary
+                  ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+                  vars:
+                    metrics_pcp_push_collector_certificates: {name: unused}
+              rescue:
+                - name: Mark collector certificate request dictionary rejected
+                  ansible.builtin.set_fact:
+                    __invalid_input_push_collector_certificates_type_failed: true
+                  when:
+                    - >-
+                      "argument 'metrics_pcp_push_collector_certificates' is of type" in
+                      __invalid_input_failure_messages
+                    - >-
+                      'unable to convert to list' in
+                      __invalid_input_failure_messages
+
+            - name: Assert collector certificate request dictionary was rejected
+              ansible.builtin.assert:
+                that: __invalid_input_push_collector_certificates_type_failed | default(false)
 
         # ====================================================
         # Section 3: assert_role_vars validation (all versions)
@@ -340,31 +392,6 @@
               when given a string value
 
         # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
-        - name: Assert rejects push certificate requests as a string
-          block:
-            - name: Run role with push certificate requests as a string
-              ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
-              vars:
-                metrics_pcp_push_client_certificates: not_a_list
-          rescue:
-            - name: Mark push certificate requests string rejected
-              ansible.builtin.set_fact:
-                __invalid_input_push_certificates_type_failed: true
-              when:
-                - >-
-                  'metrics_pcp_push_client_certificates must be a list of certificate request dictionaries' in
-                  __invalid_input_failure_messages
-
-        - name: Assert push certificate requests as string were rejected
-          ansible.builtin.assert:
-            that:
-              - >-
-                __invalid_input_push_certificates_type_failed
-                | default(false)
-            fail_msg: >-
-              assert_role_vars should reject
-              metrics_pcp_push_client_certificates when given a string value
-
         - name: Assert rejects client certificate requests without push
           block:
             - name: Run role with client certificate requests but no client
@@ -524,6 +551,7 @@
             __invalid_input_push_collector_type_failed:
             __invalid_input_push_auth_choice_failed:
             __invalid_input_push_certificates_type_failed:
+            __invalid_input_push_collector_certificates_type_failed:
             __invalid_input_push_client_certificates_failed:
             __invalid_input_push_collector_certificates_failed:
             __invalid_input_push_basic_http_failed:

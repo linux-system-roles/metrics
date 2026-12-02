@@ -1,42 +1,6 @@
 # SPDX-License-Identifier: MIT
 ---
 # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
-- name: Require push dictionaries
-  ansible.builtin.assert:
-    that: item.value is mapping
-    fail_msg: "{{ item.key }} must be a dictionary"
-  loop:
-    - key: metrics_pcp_push_client
-      value: "{{ metrics_pcp_push_client }}"
-    - key: metrics_pcp_push_collector
-      value: "{{ metrics_pcp_push_collector }}"
-  loop_control:
-    label: "{{ item.key }}"
-  no_log: "{{ metrics_secure_logging }}"
-
-- name: Require push certificate request lists
-  ansible.builtin.assert:
-    that:
-      - item.value is sequence and item.value is not string and item.value is not mapping
-      - item.value | reject('mapping') | list | length == 0
-    fail_msg: >-
-      {{ item.key }} must be a list of certificate request dictionaries,
-      but got {{ __metrics_got }}. For example:
-      [{name: collector, ca: self-sign, dns: collector.example.com}]
-  vars:
-    __metrics_got: >-
-      {{ 'a string' if item.value is string else
-         'a dictionary' if item.value is mapping else
-         'a list with non-dictionary items' if item.value is sequence else
-         'a value of type ' ~ (item.value | type_debug) }}
-  loop:
-    - key: metrics_pcp_push_client_certificates
-      value: "{{ metrics_pcp_push_client_certificates }}"
-    - key: metrics_pcp_push_collector_certificates
-      value: "{{ metrics_pcp_push_collector_certificates }}"
-  loop_control:
-    label: "{{ item.key }}"
-
 - name: Require an enabled push service for certificate requests
   ansible.builtin.assert:
     that: item.enabled | bool
@@ -47,12 +11,12 @@
   loop:
     - requests_var: metrics_pcp_push_client_certificates
       config_var: metrics_pcp_push_client
-      requests: "{{ metrics_pcp_push_client_certificates }}"
-      enabled: "{{ metrics_pcp_push_client.enabled | default(false) }}"
+      requests: "{{ __metrics_pcp_push_client_requests }}"
+      enabled: "{{ __metrics_pcp_push_client_input.enabled | default(false) }}"
     - requests_var: metrics_pcp_push_collector_certificates
       config_var: metrics_pcp_push_collector
-      requests: "{{ metrics_pcp_push_collector_certificates }}"
-      enabled: "{{ metrics_pcp_push_collector.enabled | default(false) }}"
+      requests: "{{ __metrics_pcp_push_collector_requests }}"
+      enabled: "{{ __metrics_pcp_push_collector_input.enabled | default(false) }}"
   when: item.requests | length > 0
   loop_control:
     label: "{{ item.requests_var }}"
@@ -69,8 +33,8 @@
       Provision the certificates another way and set cert and private_key in
       metrics_pcp_push_client or metrics_pcp_push_collector instead.
   when: >-
-    metrics_pcp_push_client_certificates | length > 0 or
-    metrics_pcp_push_collector_certificates | length > 0
+    __metrics_pcp_push_client_requests | length > 0 or
+    __metrics_pcp_push_collector_requests | length > 0
 
 - name: Validate push certificate request names
   ansible.builtin.assert:
@@ -89,15 +53,15 @@
       {{ ("'" ~ item.1.name ~ "'") if item.1.name is defined else '(missing)' }}
   loop: >-
     {{ (['metrics_pcp_push_client_certificates'] |
-        product(metrics_pcp_push_client_certificates) | list) +
+        product(__metrics_pcp_push_client_requests) | list) +
        (['metrics_pcp_push_collector_certificates'] |
-        product(metrics_pcp_push_collector_certificates) | list) }}
+        product(__metrics_pcp_push_collector_requests) | list) }}
   loop_control:
     label: "{{ item.0 }}"
 
 - name: Require an enabled push service for controller TLS files
   ansible.builtin.assert:
-    that: lookup('vars', 'metrics_pcp_push_' ~ item.kind).enabled | default(false) | bool
+    that: lookup('vars', '__metrics_pcp_push_' ~ item.kind ~ '_input').enabled | default(false) | bool
     fail_msg: >-
       metrics_pcp_push_{{ item.kind }}_{{ item.field }}_src is set, but
       metrics_pcp_push_{{ item.kind }}.enabled is not true. Enable that push

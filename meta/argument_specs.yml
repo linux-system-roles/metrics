@@ -193,10 +193,9 @@ argument_specs:
       # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
       metrics_pcp_push_client:
         type: dict
-        default: {}
         description: >
           Push local archives to one collector using PCP 7.2.2 or newer.
-          An empty dictionary leaves existing push configuration untouched.
+          When undefined or empty, leaves existing push configuration untouched.
           Set enabled to false explicitly to remove managed client settings.
         options:
           enabled:
@@ -229,10 +228,9 @@ argument_specs:
             description: SASL password on the collector; required for basic.
       metrics_pcp_push_collector:
         type: dict
-        default: {}
         description: >
           Receive pushed archives using PCP 7.2.2 or newer, independently
-          of the query service. An empty dictionary leaves push untouched.
+          of the query service. When undefined or empty, leaves push untouched.
           Set enabled to false explicitly to remove managed collector settings.
         options:
           enabled:
@@ -260,8 +258,8 @@ argument_specs:
             type: str
             description: Collector private key path; required with cert.
       metrics_pcp_push_client_certificates:
-        type: raw
-        default: []
+        type: list
+        elements: dict
         description: >
           List of certificate_requests passed to the certificate system role
           for an enabled mtls push client on RedHat-family systems. The first
@@ -269,9 +267,10 @@ argument_specs:
           Requests default to root:pcp and mode 0640, without a renewal hook.
           Simple names use /etc/pki/tls/certs and /etc/pki/tls/private.
           Supply CA trust separately with ca_cert or ca_cert_src.
+          Undefined by default; no certificates are requested when unset.
       metrics_pcp_push_collector_certificates:
-        type: raw
-        default: []
+        type: list
+        elements: dict
         description: >
           List of certificate_requests passed to the certificate system role
           for an enabled push collector on RedHat-family systems. The first
@@ -279,49 +278,50 @@ argument_specs:
           Requests default to root:pcp and mode 0640, without a renewal hook.
           Simple names use /etc/pki/tls/certs and /etc/pki/tls/private.
           For mtls, supply client CA trust separately with ca_cert or ca_cert_src.
+          Undefined by default; no certificates are requested when unset.
       metrics_pcp_push_client_cert_src:
         type: str
-        default: ""
         description: >
           Controller certificate file to copy for an enabled push client.
           Copy to metrics_pcp_push_client.cert if set, otherwise to
           /etc/pki/tls/certs using the source basename. Ignored when client
           certificate requests are configured.
+          Undefined by default; no file is copied when unset.
       metrics_pcp_push_client_private_key_src:
         type: str
-        default: ""
         description: >
           Controller private key file to copy for an enabled push client.
           Copy to metrics_pcp_push_client.private_key if set, otherwise to
           /etc/pki/tls/private using the source basename, owned by root:pcp
           with mode 0640. Ignored when client certificate requests are configured.
+          Undefined by default; no file is copied when unset.
       metrics_pcp_push_client_ca_cert_src:
         type: str
-        default: ""
         description: >
           Controller CA bundle to copy for an enabled HTTPS push client.
           Copy to metrics_pcp_push_client.ca_cert if set, otherwise to
           /etc/pki/tls/certs using the source basename. Does not change system trust.
+          Undefined by default; no file is copied when unset.
       metrics_pcp_push_collector_cert_src:
         type: str
-        default: ""
         description: >
           Controller certificate file to copy for an enabled push collector.
           Copy to metrics_pcp_push_collector.cert if set, otherwise to
           /etc/pki/tls/certs using the source basename. Ignored when collector
           certificate requests are configured.
+          Undefined by default; no file is copied when unset.
       metrics_pcp_push_collector_private_key_src:
         type: str
-        default: ""
         description: >
           Controller private key file to copy for an enabled push collector.
           Copy to metrics_pcp_push_collector.private_key if set, otherwise to
           /etc/pki/tls/private using the source basename, owned by root:pcp
           with mode 0640. Ignored when collector certificate requests are configured.
+          Undefined by default; no file is copied when unset.
       metrics_pcp_push_collector_ca_cert_src:
         type: str
-        default: ""
         description: >
           Controller client CA bundle to copy for an enabled mtls collector.
           Copy to metrics_pcp_push_collector.ca_cert if set, otherwise to
           /etc/pki/tls/certs using the source basename. Does not change system trust.
+          Undefined by default; no file is copied when unset.

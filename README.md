@@ -284,15 +284,15 @@ metrics_secure_logging: true
 ```
 
 <!-- Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5 -->
-### metrics_pcp_push_client: {}
+### metrics_pcp_push_client
 
 Push local PCP archives to one collector. Requires PCP **7.2.2 or newer**.
 The role installs the OpenSSL CLI when push TLS is configured, for PCP's
 certificate validation.
 Local logging continues alongside a dedicated `pcp-push.service`.
-An empty dictionary leaves existing push settings untouched; set
-`enabled: false` explicitly to disable push. Removing the variable does not
-disable an existing deployment. Archives are preserved when push is disabled.
+Undefined by default. When undefined or empty, leaves existing push settings
+untouched; set `enabled: false` explicitly to disable push. Removing the variable
+does not disable an existing deployment. Archives are preserved when push is disabled.
 
 | Field | Default / requirement |
 | --- | --- |
@@ -308,12 +308,12 @@ and fragments are not allowed in the URL. HTTPS verifies the CA, certificate
 validity, and hostname, without an insecure fallback. Keys must be unencrypted
 and readable by `pcp`, including traversal of parent directories.
 
-### metrics_pcp_push_collector: {}
+### metrics_pcp_push_collector
 
 Receive archives from multiple clients through pmproxy, independently of
-`metrics_query_service`. Empty and disabled dictionaries behave as for the
-client. Use distinct client hostnames; archives are stored under
-`/var/log/pcp/pmproxy/<hostname>`. `metrics_retention_days` also applies to pushed
+`metrics_query_service`. Undefined by default. Undefined, empty, and disabled
+dictionaries behave as for the client. Use distinct client hostnames; archives
+are stored under `/var/log/pcp/pmproxy/<hostname>`. `metrics_retention_days` also applies to pushed
 archives. Deploy collectors **before** clients, whose connectivity is checked
 before starting push. Check mode and offline builds skip runtime probing.
 
@@ -411,7 +411,7 @@ Local logging, existing archives, and independently requested REST access remain
 See the [underlying PCP role documentation](roles/pcp/README.md#push-archives-to-a-collector-pcp-722-or-newer)
 for authentication boundaries, TLS requirements, and troubleshooting.
 
-### metrics_pcp_push_client_certificates: []
+### metrics_pcp_push_client_certificates
 
 Like Grafana TLS, push accepts certificates created by the certificate role,
 files copied from the controller, or paths to files already on each managed host.
@@ -419,15 +419,17 @@ The following certificate-request variables select the first method. The `_src`
 variables below select the second; `cert`, `private_key`, and `ca_cert` in the
 push dictionaries select existing managed-host files when no source is supplied.
 
-Optional list of requests to `fedora.linux_system_roles.certificate` for an
+Undefined by default; no certificates are requested when unset or empty.
+Optional list of request dictionaries to `fedora.linux_system_roles.certificate` for an
 enabled mutual-TLS push client on RedHat-family hosts. The first request supplies `cert`
 and `private_key`, overriding those fields and their `_src` inputs.
 Remaining requests are issued but not selected automatically. The certificate
 role validates request fields; see its `certificate_requests` documentation.
 
-### metrics_pcp_push_collector_certificates: []
+### metrics_pcp_push_collector_certificates
 
 Same as the client certificate list, for an enabled push collector.
+Undefined by default; no certificates are requested when unset or empty.
 For example, issue a collector certificate through FreeIPA:
 
 ```yaml
@@ -484,9 +486,10 @@ distribute its **CA certificate**, not just the issued leaf certificate, to
 peers that must trust it. Different hosts normally have different local CAs.
 Disabling push does not delete certificates or cancel certificate renewal.
 
-### metrics_pcp_push_client_cert_src: ''
+### metrics_pcp_push_client_cert_src
 
 Client certificate file on the controller to copy to an enabled push client.
+Undefined by default; no file is copied when unset or empty.
 The destination is `metrics_pcp_push_client.cert`, if set; otherwise it is
 `/etc/pki/tls/certs/` plus the source basename. Ignored when
 `metrics_pcp_push_client_certificates` is nonempty.
@@ -495,9 +498,10 @@ The destination is `metrics_pcp_push_client.cert`, if set; otherwise it is
 metrics_pcp_push_client_cert_src: files/push-client.crt
 ```
 
-### metrics_pcp_push_client_private_key_src: ''
+### metrics_pcp_push_client_private_key_src
 
-Client private key on the controller. The destination is
+Client private key on the controller. Undefined by default; no file is copied
+when unset or empty. The destination is
 `metrics_pcp_push_client.private_key`, if set; otherwise it is
 `/etc/pki/tls/private/` plus the source basename. The role copies it as
 root:pcp with mode `0640` and suppresses sensitive output according to
@@ -507,9 +511,10 @@ root:pcp with mode `0640` and suppresses sensitive output according to
 metrics_pcp_push_client_private_key_src: files/push-client.key
 ```
 
-### metrics_pcp_push_client_ca_cert_src: ''
+### metrics_pcp_push_client_ca_cert_src
 
 Collector CA bundle on the controller to copy to an enabled HTTPS push client.
+Undefined by default; no file is copied when unset or empty.
 The destination is `metrics_pcp_push_client.ca_cert`, if set; otherwise it is
 `/etc/pki/tls/certs/` plus the source basename. This also works with certificates
 issued by the certificate role and does not change system-wide trust.
@@ -518,9 +523,10 @@ issued by the certificate role and does not change system-wide trust.
 metrics_pcp_push_client_ca_cert_src: files/push-ca.crt
 ```
 
-### metrics_pcp_push_collector_cert_src: ''
+### metrics_pcp_push_collector_cert_src
 
-Collector certificate on the controller. The destination is
+Collector certificate on the controller. Undefined by default; no file is copied
+when unset or empty. The destination is
 `metrics_pcp_push_collector.cert`, if set; otherwise it is
 `/etc/pki/tls/certs/` plus the source basename. Ignored when collector
 certificate requests are configured.
@@ -529,9 +535,10 @@ certificate requests are configured.
 metrics_pcp_push_collector_cert_src: files/push-collector.crt
 ```
 
-### metrics_pcp_push_collector_private_key_src: ''
+### metrics_pcp_push_collector_private_key_src
 
-Collector private key on the controller. The destination is
+Collector private key on the controller. Undefined by default; no file is copied
+when unset or empty. The destination is
 `metrics_pcp_push_collector.private_key`, if set; otherwise it is
 `/etc/pki/tls/private/` plus the source basename. Copies use root:pcp and `0640`,
 with sensitive output controlled by `metrics_secure_logging`. Ignored when
@@ -541,9 +548,10 @@ collector certificate requests are configured.
 metrics_pcp_push_collector_private_key_src: files/push-collector.key
 ```
 
-### metrics_pcp_push_collector_ca_cert_src: ''
+### metrics_pcp_push_collector_ca_cert_src
 
 Client CA bundle on the controller to copy to an enabled mutual-TLS collector.
+Undefined by default; no file is copied when unset or empty.
 The destination is `metrics_pcp_push_collector.ca_cert`, if set; otherwise it is
 `/etc/pki/tls/certs/` plus the source basename. Copies do not change system trust.
 
