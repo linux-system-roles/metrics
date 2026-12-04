@@ -79,3 +79,20 @@ metrics_grafana_private_key: ""
 metrics_grafana_cert_src: ""
 metrics_grafana_private_key_src: ""
 metrics_secure_logging: true
+
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+# Empty dictionaries leave existing push deployments untouched.
+metrics_pcp_push_client: {}
+metrics_pcp_push_collector: {}
+
+# Optional requests for the certificate system role.
+metrics_pcp_push_client_certificates: []
+metrics_pcp_push_collector_certificates: []
+
+# Controller-side TLS files to copy before configuring push.
+metrics_pcp_push_client_cert_src: ""
+metrics_pcp_push_client_private_key_src: ""
+metrics_pcp_push_client_ca_cert_src: ""
+metrics_pcp_push_collector_cert_src: ""
+metrics_pcp_push_collector_private_key_src: ""
+metrics_pcp_push_collector_ca_cert_src: ""

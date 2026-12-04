@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: MIT
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+---
+- name: Verify push certificate issuance and authentication
+  hosts: all
+  vars:
+    pcp_fail_if_too_old: false
+    metrics_manage_firewall: false
+    pcp_pmlogger_interval: 1
+    metrics_username: metrics_push_test
+    metrics_password: "{{ pcptest_pw }}"
+    __metrics_push_test_tls_files:
+      - /etc/pki/tls/certs/metrics-push-test-client.crt
+      - /etc/pki/tls/private/metrics-push-test-client.key
+      - /etc/pki/tls/certs/metrics-push-test-collector.crt
+      - /etc/pki/tls/private/metrics-push-test-collector.key
+  pre_tasks:
+    - name: Skip certificate integration on unsupported platforms
+      ansible.builtin.meta: end_host
+      when: ansible_facts['os_family'] != 'RedHat'
+
+    - name: Save initial service state
+      ansible.builtin.import_tasks: get_services_state.yml
+
+  tasks:
+    - name: Run certificate integration tests
+      block:
+        - name: Check PCP support before requesting certificates
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_collector: {enabled: true}
+
+        - name: Prepare the local CA trust bundle
+          # Export only the public CA, not certmonger's private CA credentials.
+          ansible.builtin.include_tasks: prepare_push_test_ca.yml
+
+        - name: Configure a TLS collector and Basic push client
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_collector:
+              enabled: true
+              auth: basic
+              # Requests must override these deliberately unusable inputs.
+              cert: /unused/push-collector.crt
+              private_key: /unused/push-collector.key
+            metrics_pcp_push_collector_cert_src: unused-controller-certificate.crt
+            metrics_pcp_push_collector_private_key_src: unused-controller-private-key.key
+            metrics_pcp_push_collector_certificates:
+              - name: metrics-push-test-collector
+                ca: self-sign
+                dns: localhost
+            metrics_pcp_push_client:
+              enabled: true
+              collector_url: https://localhost:44322
+              auth: basic
+              ca_cert: /etc/pki/tls/certs/metrics-push-test-ca.crt
+              username: "{{ metrics_username }}"
+              password: "{{ metrics_password }}"
+
+        - name: Verify Basic push is running and receiving archives
+          ansible.builtin.include_tasks: check_push.yml
+
+        - name: Configure mutual TLS using certificate-role issued identities
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_collector: &push_mtls_collector
+              enabled: true
+              auth: mtls
+              ca_cert: /etc/pki/tls/certs/metrics-push-test-ca.crt
+            metrics_pcp_push_collector_certificates: &push_collector_requests
+              - name: metrics-push-test-collector
+                ca: self-sign
+                dns: localhost
+            metrics_pcp_push_client: &push_mtls_client
+              enabled: true
+              collector_url: https://localhost:44322
+              auth: mtls
+              ca_cert: /etc/pki/tls/certs/metrics-push-test-ca.crt
+            metrics_pcp_push_client_certificates: &push_client_requests
+              - name: metrics-push-test-client
+                ca: self-sign
+                dns: localhost
+
+        - name: Verify mutual TLS push is running and receiving archives
+          ansible.builtin.include_tasks: check_push.yml
+
+        - name: Record certificate and key identities before repeating the role
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop: "{{ __metrics_push_test_tls_files }}"
+          register: __metrics_push_test_tls_before
+
+        - name: Apply the same certificate-backed configuration again
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_collector: *push_mtls_collector
+            metrics_pcp_push_collector_certificates: *push_collector_requests
+            metrics_pcp_push_client: *push_mtls_client
+            metrics_pcp_push_client_certificates: *push_client_requests
+
+        - name: Inspect certificate and key identities after repeating the role
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          loop: "{{ __metrics_push_test_tls_files }}"
+          register: __metrics_push_test_tls_after
+
+        - name: Require certificate-backed push configuration to be idempotent
+          ansible.builtin.assert:
+            that:
+              - not certificate_is_changed
+              - not __pcp_push_client_changed
+              - not __pcp_push_collector_result.changed
+              - >-
+                __metrics_push_test_tls_before.results | map(attribute='stat.checksum') | list ==
+                __metrics_push_test_tls_after.results | map(attribute='stat.checksum') | list
+              - >-
+                __metrics_push_test_tls_before.results | map(attribute='stat.mtime') | list ==
+                __metrics_push_test_tls_after.results | map(attribute='stat.mtime') | list
+
+        - name: Inspect generated private keys
+          ansible.builtin.stat:
+            path: "/etc/pki/tls/private/metrics-push-test-{{ item }}.key"
+          loop: [collector, client]
+          register: __metrics_push_test_keys
+
+        - name: Require restricted PCP-readable key permissions
+          ansible.builtin.assert:
+            that:
+              - item.stat.pw_name == 'root'
+              - item.stat.gr_name == 'pcp'
+              - item.stat.mode == '0640'
+          loop: "{{ __metrics_push_test_keys.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+      rescue:
+        - name: Handle failure case
+          include_tasks: handle_test_failure.yml
+
+      always:
+        - name: Inspect certificate tracking tool
+          ansible.builtin.stat:
+            path: /usr/bin/getcert
+          register: __metrics_push_test_getcert
+          tags: tests::cleanup
+
+        - name: Disable test push services
+          ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            metrics_pcp_push_client: {enabled: false}
+            metrics_pcp_push_collector: {enabled: false}
+          tags: tests::cleanup
+
+        - name: Stop tracking test certificates
+          ansible.builtin.command:
+            argv:
+              - getcert
+              - stop-tracking
+              - -f
+              - "/etc/pki/tls/certs/metrics-push-test-{{ item }}.crt"
+          loop: [collector, client]
+          when: __metrics_push_test_getcert.stat.exists
+          register: __metrics_push_test_untrack
+          changed_when: __metrics_push_test_untrack.rc == 0
+          failed_when: >-
+            __metrics_push_test_untrack.rc != 0 and
+            'No request found' not in
+            (__metrics_push_test_untrack.stdout ~ __metrics_push_test_untrack.stderr)
+          tags: tests::cleanup
+
+        - name: Remove only test certificate and key files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: "{{ __metrics_push_test_tls_files }}"
+          tags: tests::cleanup
+
+        - name: Read remaining SASL account names
+          ansible.builtin.command: sasldblistusers2 -f /etc/pcp/passwd.db
+          register: __metrics_push_test_accounts
+          changed_when: false
+          failed_when: false
+          tags: tests::cleanup
+
+        - name: Remove the test SASL account
+          ansible.builtin.command: >-
+            saslpasswd2 -d -f /etc/pcp/passwd.db {{ metrics_username }}
+          when: >-
+            __metrics_push_test_accounts.stdout is
+            search('(?m)^' ~ metrics_username ~ '(@[^:]+)?:')
+          changed_when: true
+          no_log: "{{ metrics_secure_logging | default(true) }}"
+          tags: tests::cleanup
+
+        - name: Remove the test system account
+          ansible.builtin.user:
+            name: "{{ metrics_username }}"
+            state: absent
+          tags: tests::cleanup
+
+        - name: Remove the exported test CA bundle
+          ansible.builtin.file:
+            path: /etc/pki/tls/certs/metrics-push-test-ca.crt
+            state: absent
+          tags: tests::cleanup
+
+        - name: Restore initial service state
+          ansible.builtin.import_tasks: restore_services_state.yml

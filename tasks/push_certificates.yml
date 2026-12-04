@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+---
+- name: Ensure PCP service account exists before preparing certificates
+  ansible.builtin.package:
+    name: pcp
+    state: present
+    use: "{{ (__metrics_is_ostree | d(false)) | ternary('ansible.posix.rhel_rpm_ostree', omit) }}"
+
+- name: Issue certificates for each push service
+  ansible.builtin.include_tasks: push_certificate_requests.yml
+  loop:
+    - kind: client
+      requests: "{{ metrics_pcp_push_client_certificates }}"
+    - kind: collector
+      requests: "{{ metrics_pcp_push_collector_certificates }}"
+  loop_control:
+    loop_var: __metrics_push_certificate
+    label: "{{ __metrics_push_certificate.kind }}"
+  when: __metrics_push_certificate.requests | length > 0
+
+- name: Copy controller TLS files for push
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: "{{ 'pcp' if item.field == 'private_key' else 'root' }}"
+    mode: "{{ '0640' if item.field == 'private_key' else '0644' }}"
+  loop: "{{ __metrics_pcp_push_file_sources }}"
+  loop_control:
+    label: "{{ item.kind }} {{ item.field }}"
+  when:
+    - item.src | length > 0
+    - item.copy_file | bool
+  no_log: "{{ metrics_secure_logging and item.field == 'private_key' }}"
+
+- name: Inspect prepared push TLS files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    get_checksum: false
+  loop: >-
+    {{ ((__metrics_pcp_push_client_files.values() | list
+         if metrics_pcp_push_client.enabled | default(false) | bool else []) +
+        (__metrics_pcp_push_collector_files.values() | list
+         if metrics_pcp_push_collector.enabled | default(false) | bool else [])) |
+       reject('equalto', '') | unique | list }}
+  register: __metrics_push_certificate_files
+
+- name: Defer push configuration until generated certificates exist
+  ansible.builtin.set_fact:
+    __metrics_pcp_push_certificates_pending: true
+  when:
+    - ansible_check_mode or not __metrics_is_booted | bool
+    - __metrics_push_certificate_files.results | rejectattr('stat.exists') | list | length > 0
+
+- name: Explain deferred push configuration
+  ansible.builtin.debug:
+    msg: >-
+      Prepared TLS files are not available yet. Push configuration is left
+      untouched in this check-mode or offline run. Reapply the role after
+      issuance or copying on the booted host to configure and verify push.
+  when: __metrics_pcp_push_certificates_pending

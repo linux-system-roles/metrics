@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: MIT
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+---
+- name: Install the certificate test CA provider
+  ansible.builtin.package:
+    name: certmonger
+    state: present
+    use: "{{ (__metrics_is_ostree | d(false)) | ternary('ansible.posix.rhel_rpm_ostree', omit) }}"
+
+- name: Fetch the public local CA certificate
+  ansible.builtin.command: /usr/libexec/certmonger/local-submit
+  environment:
+    CERTMONGER_OPERATION: FETCH-ROOTS
+  register: __metrics_push_test_ca
+  changed_when: false
+
+- name: Extract the public CA PEM block
+  ansible.builtin.set_fact:
+    __metrics_push_test_ca_pem: >-
+      {{ __metrics_push_test_ca.stdout |
+         regex_search('(?s)-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----') }}
+
+- name: Require a public certificate from the local CA
+  ansible.builtin.assert:
+    that: __metrics_push_test_ca_pem is string
+
+- name: Install the test CA bundle for both peers
+  ansible.builtin.copy:
+    content: "{{ __metrics_push_test_ca_pem }}\n"
+    dest: /etc/pki/tls/certs/metrics-push-test-ca.crt
+    owner: root
+    group: root
+    mode: "0644"

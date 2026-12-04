@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: MIT
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+---
+- name: Prepare TLS files on the controller
+  delegate_to: localhost
+  become: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  block:
+    - name: Create a private temporary controller directory
+      ansible.builtin.tempfile:
+        state: directory
+        prefix: metrics-push-src-
+      register: __metrics_push_src_tmp
+
+    - name: Generate a test CA
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -x509
+          - -newkey
+          - rsa:2048
+          - -nodes
+          - -sha256
+          - -days
+          - '2'
+          - -subj
+          - /CN=metrics-push-source-test
+          - -addext
+          - basicConstraints=critical,CA:TRUE
+          - -addext
+          - keyUsage=critical,keyCertSign,cRLSign
+          - -keyout
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.key"
+          - -out
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
+        creates: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
+      no_log: "{{ metrics_secure_logging | default(true) }}"
+
+    - name: Write endpoint certificate extensions
+      ansible.builtin.copy:
+        dest: "{{ __metrics_push_src_tmp.path }}/extensions"
+        content: |
+          subjectAltName=DNS:localhost
+          basicConstraints=critical,CA:FALSE
+          keyUsage=critical,digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth,clientAuth
+        mode: "0600"
+
+    - name: Generate endpoint keys and signing requests
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -new
+          - -newkey
+          - rsa:2048
+          - -nodes
+          - -subj
+          - /CN=localhost
+          - -keyout
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-{{ item }}.key"
+          - -out
+          - "{{ __metrics_push_src_tmp.path }}/{{ item }}.csr"
+        creates: "{{ __metrics_push_src_tmp.path }}/{{ item }}.csr"
+      loop: [client, collector]
+      no_log: "{{ metrics_secure_logging | default(true) }}"
+
+    - name: Sign endpoint certificates with the test CA
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - x509
+          - -req
+          - -in
+          - "{{ __metrics_push_src_tmp.path }}/{{ item }}.csr"
+          - -CA
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
+          - -CAkey
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.key"
+          - -CAcreateserial
+          - -days
+          - '2'
+          - -sha256
+          - -extfile
+          - "{{ __metrics_push_src_tmp.path }}/extensions"
+          - -out
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-{{ item }}.crt"
+        creates: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-{{ item }}.crt"
+      loop: [client, collector]
+      no_log: "{{ metrics_secure_logging | default(true) }}"

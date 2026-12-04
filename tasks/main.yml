@@ -42,6 +42,7 @@
       - {user: "{{ metrics_username }}", sasluser: "{{ metrics_username }}",
          saslpassword: "{{ metrics_password }}"}
   when: metrics_username | d("") | length > 0
+  no_log: "{{ metrics_secure_logging }}"
 
 # yamllint disable rule:line-length
 - name: Configure Elasticsearch metrics
@@ -102,14 +103,32 @@
     name: "{{ role_path }}/roles/keyserver"
   when: metrics_query_service | bool
 
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+- name: Reset deferred push certificate state
+  set_fact:
+    __metrics_pcp_push_certificates_pending: false
+
+- name: Prepare certificates for PCP push
+  include_tasks: push_certificates.yml
+  when: >-
+    metrics_pcp_push_client_certificates | length > 0 or
+    metrics_pcp_push_collector_certificates | length > 0 or
+    __metrics_pcp_push_file_sources | selectattr('src') | list | length > 0
+
 - name: Setup metric collection service.
   vars:
     pcp_pmie_endpoint: "{{ metrics_webhook_endpoint }}"
     pcp_pmlogger_discard: "{{ metrics_retention_days }}"
     pcp_target_hosts: "{{ metrics_monitored_hosts }}"
     pcp_optional_agents: "{{ (__metrics_domains + metrics_optional_domains) | unique | list }}"
-    pcp_optional_packages: "{{ metrics_optional_packages }}"
+    # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+    pcp_optional_packages: >-
+      {{ (metrics_optional_packages + (['openssl'] if __metrics_pcp_push_tls else [])) |
+         unique | list }}
     pcp_accounts: "{{ __metrics_accounts }}"
+    pcp_push_client: "{{ {} if __metrics_pcp_push_certificates_pending else __metrics_pcp_push_client }}"
+    pcp_push_collector: "{{ {} if __metrics_pcp_push_certificates_pending else __metrics_pcp_push_collector }}"
+    pcp_secure_logging: "{{ metrics_secure_logging }}"
     pcp_rest_api: "{{ metrics_query_service | bool or
                       metrics_graph_service | bool }}"
   include_role:
@@ -181,7 +200,18 @@
       include_role:
         # noqa role-name[path]
         name: "{{ role_path }}/roles/grafana"
-      when: metrics_graph_service | bool
+      when: metrics_grafana_pmproxy_url is not defined
+
+    # Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+    # Do not pass omit as a role variable: it is a module argument sentinel.
+    - name: Setup metric graphing service with an explicit query endpoint
+      vars:
+        grafana_metrics_provider: "{{ metrics_provider }}"
+        grafana_pmproxy_url: "{{ metrics_grafana_pmproxy_url }}"
+      include_role:
+        # noqa role-name[path]
+        name: "{{ role_path }}/roles/grafana"
+      when: metrics_grafana_pmproxy_url is defined
 
 - name: Configure firewall
   include_tasks: firewall.yml
