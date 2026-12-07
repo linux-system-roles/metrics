@@ -74,10 +74,10 @@ __metrics_pcp_push_collector_files:
        if metrics_pcp_push_collector_ca_cert_src | default('') | length > 0 else '' }}
 __metrics_pcp_push_client: >-
   {{ __metrics_pcp_push_client_input | combine(__metrics_pcp_push_client_files |
-     dict2items | rejectattr('value', 'equalto', '') | items2dict) }}
+     dict2items | selectattr('value') | list | items2dict) }}
 __metrics_pcp_push_collector: >-
   {{ __metrics_pcp_push_collector_input | combine(__metrics_pcp_push_collector_files |
-     dict2items | rejectattr('value', 'equalto', '') | items2dict) }}
+     dict2items | selectattr('value') | list | items2dict) }}
 
 __metrics_pcp_push_file_sources:
   - kind: client
