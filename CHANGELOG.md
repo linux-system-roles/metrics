@@ -1,6 +1,14 @@
 Changelog
 =========
 
+[1.18.1] - 2026-12-08
+--------------------
+
+### Other Changes
+
+- refactor: argument to selinux should be list of dict (#390)
+- refactor: sync latest changes from ansible-pcp (#392)
+
 [1.18.0] - 2026-11-23
 --------------------
 
