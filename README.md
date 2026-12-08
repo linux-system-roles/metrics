@@ -408,7 +408,7 @@ metrics_pcp_push_client:
 
 To disable push, set the corresponding dictionary to `{enabled: false}`.
 Local logging, existing archives, and independently requested REST access remain.
-See the [underlying PCP role documentation](roles/pcp/README.md#push-archives-to-a-collector-pcp-722-or-newer)
+See the [underlying PCP role documentation](https://github.com/performancecopilot/ansible-pcp/blob/main/roles/pcp/README.md#push-archives-to-a-collector-pcp-722-or-newer)
 for authentication boundaries, TLS requirements, and troubleshooting.
 
 ### metrics_pcp_push_client_certificates
