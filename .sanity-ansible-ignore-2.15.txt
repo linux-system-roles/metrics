@@ -1,0 +1,1 @@
+plugins/modules/pcp_push.py validate-modules:missing-gplv3-license
