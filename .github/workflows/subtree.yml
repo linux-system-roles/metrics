@@ -42,6 +42,28 @@ jobs:
             git commit -m "fix: use local role names in synced tasks"
           fi
 
+          # The vendored ansible-test sanity ignores are merged into the metrics
+          # role root sanity ignore files, so that `tox -e collection` ships them
+          # with the local collection - prepare-local-collection.sh copies
+          # .sanity-ansible-ignore-*.txt from the role root into the collection
+          # tests/sanity/ directory.
+          for ignore in vendor/github.com/performancecopilot/ansible-pcp/tests/sanity/ignore-*.txt; do
+            [ -e "$ignore" ] || continue
+            version=$(basename "$ignore" .txt)
+            version=${version#ignore-}
+            sanity=".sanity-ansible-ignore-${version}.txt"
+            # create the metrics file for versions which do not have one yet,
+            # then merge with the vendored entries - drop blank lines and
+            # sort -u to deduplicate
+            touch "$sanity"
+            cat "$sanity" "$ignore" | sed '/^[[:space:]]*$/d' | LC_ALL=C sort -u > "${sanity}.tmp"
+            mv "${sanity}.tmp" "$sanity"
+            git add -- "$sanity"
+          done
+          if ! git diff --cached --quiet; then
+            git commit -m "fix: merge ansible-test sanity ignores from ansible-pcp"
+          fi
+
           if git diff --quiet "$BEFORE_COMMIT" HEAD; then
             echo "No changes detected, skipping PR creation"
             git checkout main
