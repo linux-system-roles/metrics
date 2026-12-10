@@ -503,12 +503,22 @@
                   'Invalid pcp_push_client' in
                   __invalid_input_failure_messages
 
-        - name: Assert Basic authentication over plain HTTP was rejected
+            - name: Mark push failed because pcp is too old
+              ansible.builtin.set_fact:
+                __invalid_input_push_too_old_failed: true
+              when:
+                - >-
+                  'Upgrade PCP from your distribution' in
+                  __invalid_input_failure_messages
+
+        - name: Assert Basic authentication over plain HTTP was rejected or too old
           ansible.builtin.assert:
             that:
-              - __invalid_input_push_basic_http_failed | default(false)
+              - __invalid_input_push_basic_http_failed | default(false) or
+                __invalid_input_push_too_old_failed | default(false)
             fail_msg: >-
-              The PCP role should reject Basic authentication without HTTPS
+              The PCP role should reject Basic authentication without HTTPS or PCP
+              is too old for push support
 
         - name: PCP role rejects an invalid collector port
           block:
@@ -527,12 +537,22 @@
                   'Invalid pcp_push_collector' in
                   __invalid_input_failure_messages
 
+            - name: Mark push failed because pcp is too old
+              ansible.builtin.set_fact:
+                __invalid_input_push_too_old_failed: true
+              when:
+                - >-
+                  'Upgrade PCP from your distribution' in
+                  __invalid_input_failure_messages
+
         - name: Assert invalid collector port was rejected
           ansible.builtin.assert:
             that:
-              - __invalid_input_push_port_failed | default(false)
+              - __invalid_input_push_port_failed | default(false) or
+                __invalid_input_push_too_old_failed | default(false)
             fail_msg: >-
-              The PCP role should reject collector port 0
+              The PCP role should reject collector port 0 or PCP is
+              too old to support push
 
       always:
         - name: Clear test facts
@@ -558,4 +578,5 @@
             __invalid_input_push_port_failed:
             __invalid_input_push_client_source_failed:
             __invalid_input_push_collector_source_failed:
+            __invalid_input_push_too_old_failed:
           tags: tests::cleanup
