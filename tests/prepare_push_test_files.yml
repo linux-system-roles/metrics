@@ -6,6 +6,13 @@
   become: false
   vars:
     ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    # The controller clock can run slightly ahead of the managed host
+    # clock, while the collector probe and role validation check
+    # certificate dates using the managed host clock, rejecting
+    # certificates whose activation time is still in the future there.
+    # Issue the certificates with an activation time this many seconds
+    # in the past, so that they are already valid on the managed host.
+    __metrics_push_src_cert_backdate: 300
   block:
     - name: Create a private temporary controller directory
       ansible.builtin.tempfile:
@@ -13,40 +20,110 @@
         prefix: metrics-push-src-
       register: __metrics_push_src_tmp
 
-    - name: Generate a test CA
+    - name: Compute the backdated certificate activation time
+      # The certificates are issued with openssl ca -startdate, which
+      # takes UTCTime and works on openssl versions all the way back to
+      # centos-7 (openssl 1.0.2k); the -not_before option of req/x509
+      # would need OpenSSL 3.4 or later.
+      ansible.builtin.command:
+        argv:
+          - date
+          - -u
+          - -d
+          - "-{{ __metrics_push_src_cert_backdate }} seconds"
+          - "+%y%m%d%H%M%SZ"
+      changed_when: false
+      register: __metrics_push_src_cert_not_before
+
+    - name: Write the openssl ca configuration
+      # Use the ca app instead of req -x509/x509 -req for issuance:
+      # -startdate backdates the activation time, and -selfsign issues
+      # the CA, while req -addext and x509 -not_before would both need
+      # much newer openssl than centos-7 provides on the controller.
+      ansible.builtin.copy:
+        dest: "{{ __metrics_push_src_tmp.path }}/openssl.cnf"
+        content: |
+          [ ca ]
+          default_ca = CA_default
+
+          [ CA_default ]
+          database = {{ __metrics_push_src_tmp.path }}/index.txt
+          serial = {{ __metrics_push_src_tmp.path }}/serial
+          new_certs_dir = {{ __metrics_push_src_tmp.path }}
+          unique_subject = no
+          copy_extensions = none
+          default_md = sha256
+          policy = policy_any
+
+          [ policy_any ]
+          commonName = supplied
+
+          [ v3_ca ]
+          subjectKeyIdentifier = hash
+          basicConstraints = critical, CA:TRUE
+          keyUsage = critical, keyCertSign, cRLSign
+
+          [ v3_leaf ]
+          subjectAltName = DNS:localhost
+          basicConstraints = critical, CA:FALSE
+          keyUsage = critical, digitalSignature, keyEncipherment
+          extendedKeyUsage = serverAuth, clientAuth
+          subjectKeyIdentifier = hash
+          authorityKeyIdentifier = keyid, issuer
+        mode: "0600"
+
+    - name: Initialize the certificate database and serial file
+      ansible.builtin.copy:
+        dest: "{{ __metrics_push_src_tmp.path }}/{{ item.file }}"
+        content: "{{ item.content }}"
+        mode: "0600"
+      loop:
+        - {file: index.txt, content: ""}
+        - {file: serial, content: "01\n"}
+
+    - name: Generate the test CA key and signing request
       ansible.builtin.command:
         argv:
           - openssl
           - req
-          - -x509
+          - -new
           - -newkey
           - rsa:2048
           - -nodes
           - -sha256
-          - -days
-          - '2'
           - -subj
           - /CN=metrics-push-source-test
-          - -addext
-          - basicConstraints=critical,CA:TRUE
-          - -addext
-          - keyUsage=critical,keyCertSign,cRLSign
           - -keyout
           - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.key"
+          - -out
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.csr"
+        creates: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.csr"
+      no_log: "{{ metrics_secure_logging | default(true) }}"
+
+    - name: Issue the backdated self-signed test CA
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - ca
+          - -batch
+          - -selfsign
+          - -notext
+          - -config
+          - "{{ __metrics_push_src_tmp.path }}/openssl.cnf"
+          - -keyfile
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.key"
+          - -extensions
+          - v3_ca
+          - -startdate
+          - "{{ __metrics_push_src_cert_not_before.stdout }}"
+          - -days
+          - '2'
+          - -in
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.csr"
           - -out
           - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
         creates: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
       no_log: "{{ metrics_secure_logging | default(true) }}"
-
-    - name: Write endpoint certificate extensions
-      ansible.builtin.copy:
-        dest: "{{ __metrics_push_src_tmp.path }}/extensions"
-        content: |
-          subjectAltName=DNS:localhost
-          basicConstraints=critical,CA:FALSE
-          keyUsage=critical,digitalSignature,keyEncipherment
-          extendedKeyUsage=serverAuth,clientAuth
-        mode: "0600"
 
     - name: Generate endpoint keys and signing requests
       ansible.builtin.command:
@@ -71,20 +148,23 @@
       ansible.builtin.command:
         argv:
           - openssl
-          - x509
-          - -req
-          - -in
-          - "{{ __metrics_push_src_tmp.path }}/{{ item }}.csr"
-          - -CA
-          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
-          - -CAkey
+          - ca
+          - -batch
+          - -notext
+          - -config
+          - "{{ __metrics_push_src_tmp.path }}/openssl.cnf"
+          - -keyfile
           - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.key"
-          - -CAcreateserial
+          - -cert
+          - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-ca.crt"
+          - -extensions
+          - v3_leaf
+          - -startdate
+          - "{{ __metrics_push_src_cert_not_before.stdout }}"
           - -days
           - '2'
-          - -sha256
-          - -extfile
-          - "{{ __metrics_push_src_tmp.path }}/extensions"
+          - -in
+          - "{{ __metrics_push_src_tmp.path }}/{{ item }}.csr"
           - -out
           - "{{ __metrics_push_src_tmp.path }}/metrics-push-src-{{ item }}.crt"
         creates: "{{ __metrics_push_src_tmp.path }}/metrics-push-src-{{ item }}.crt"
