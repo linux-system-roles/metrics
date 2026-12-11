@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5, GPT-6.2 Sol
 ---
 - name: Verify plaintext push, repeat runs, and explicit disabling
   hosts: all
@@ -33,7 +33,9 @@
         - name: Require the custom collector port in the permanent firewall configuration
           ansible.builtin.command: firewall-cmd --permanent --query-port=44323/tcp
           changed_when: false
-          when: metrics_manage_firewall | bool
+          when:
+            - metrics_manage_firewall | bool
+            - __metrics_is_booted | bool
 
         - name: Apply identical configuration again
           ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
@@ -64,16 +66,21 @@
             path: /etc/systemd/system/pcp-push.service
           register: __metrics_push_test_unit
 
+        - name: Require the push unit to be removed
+          ansible.builtin.assert:
+            that: not __metrics_push_test_unit.stat.exists
+
         - name: Gather service state after disabling push
           ansible.builtin.service_facts:
           no_log: "{{ ansible_verbosity < 3 }}"
+          when: __metrics_is_booted | bool
 
         - name: Require local logging to remain active without push reception
           ansible.builtin.assert:
             that:
-              - not __metrics_push_test_unit.stat.exists
               - ansible_facts.services['pmlogger.service'].state == 'running'
               - ansible_facts.services['pmproxy.service'].state != 'running'
+          when: __metrics_is_booted | bool
 
         # Maintenance may compress or merge the active archive after shutdown.
         - name: Find retained archive volumes after disabling push
@@ -81,10 +88,12 @@
             paths: "{{ __metrics_push_test_archive | dirname }}"
             patterns: ['*.0', '*.0.*']
           register: __metrics_push_test_retained
+          when: __metrics_is_booted | bool
 
         - name: Require stored archives to be preserved
           ansible.builtin.assert:
             that: __metrics_push_test_retained.matched > 0
+          when: __metrics_is_booted | bool
 
       rescue:
         - name: Handle failure case

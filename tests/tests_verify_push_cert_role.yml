@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5
+# Assisted by OpenCode using model(s) GPT-6.1 Sol, Claude Opus 5.5, GPT-6.2 Sol
 ---
 - name: Verify push certificate issuance and authentication
   hosts: all
@@ -89,6 +89,7 @@
             path: "{{ item }}"
           loop: "{{ __metrics_push_test_tls_files }}"
           register: __metrics_push_test_tls_before
+          when: __metrics_is_booted | bool
 
         - name: Apply the same certificate-backed configuration again
           ansible.builtin.include_tasks: tasks/run_role_with_clear_facts.yml
@@ -103,25 +104,37 @@
             path: "{{ item }}"
           loop: "{{ __metrics_push_test_tls_files }}"
           register: __metrics_push_test_tls_after
+          when: __metrics_is_booted | bool
+
+        - name: Require certificate requests to be idempotent
+          ansible.builtin.assert:
+            that: not certificate_is_changed
 
         - name: Require certificate-backed push configuration to be idempotent
           ansible.builtin.assert:
             that:
-              - not certificate_is_changed
               - not __pcp_push_client_changed
               - not __pcp_push_collector_result.changed
+          # The PCP push tasks do not run while certificate issuance is pending.
+          when: not __metrics_pcp_push_certificates_pending | bool
+
+        - name: Require certificate and key files to remain unchanged
+          ansible.builtin.assert:
+            that:
               - >-
                 __metrics_push_test_tls_before.results | map(attribute='stat.checksum') | list ==
                 __metrics_push_test_tls_after.results | map(attribute='stat.checksum') | list
               - >-
                 __metrics_push_test_tls_before.results | map(attribute='stat.mtime') | list ==
                 __metrics_push_test_tls_after.results | map(attribute='stat.mtime') | list
+          when: __metrics_is_booted | bool
 
         - name: Inspect generated private keys
           ansible.builtin.stat:
             path: "/etc/pki/tls/private/metrics-push-test-{{ item }}.key"
           loop: [collector, client]
           register: __metrics_push_test_keys
+          when: __metrics_is_booted | bool
 
         - name: Require restricted PCP-readable key permissions
           ansible.builtin.assert:
@@ -132,6 +145,7 @@
           loop: "{{ __metrics_push_test_keys.results }}"
           loop_control:
             label: "{{ item.item }}"
+          when: __metrics_is_booted | bool
 
       rescue:
         - name: Handle failure case
@@ -159,7 +173,9 @@
               - -f
               - "/etc/pki/tls/certs/metrics-push-test-{{ item }}.crt"
           loop: [collector, client]
-          when: __metrics_push_test_getcert.stat.exists
+          when:
+            - __metrics_is_booted | bool
+            - __metrics_push_test_getcert.stat.exists
           register: __metrics_push_test_untrack
           changed_when: __metrics_push_test_untrack.rc == 0
           failed_when: >-
