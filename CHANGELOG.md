@@ -1,6 +1,21 @@
 Changelog
 =========
 
+[1.19.0] - 2026-12-14
+--------------------
+
+### New Features
+
+- feat: Support PCP push model (#391)
+
+### Other Changes
+
+- ci: merge vendored ansible-test sanity ignores in the subtree workflow (#395)
+- refactor: sync latest changes from ansible-pcp (#396)
+- ci: refactor the subtree sync into update_vendored_pcp.sh (#397)
+- refactor: sync latest changes from ansible-pcp (#398)
+- ci: install virtualenv<21.16 for the ansible-test py39 job (#399)
+
 [1.18.1] - 2026-12-08
 --------------------
 
