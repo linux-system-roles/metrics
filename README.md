@@ -338,7 +338,7 @@ For plaintext on a trusted network, run these plays in order:
 - name: Configure collectors
   hosts: collectors
   roles:
-    - role: fedora.linux_system_roles.metrics
+    - role: linux-system-roles.metrics
       vars:
         metrics_pcp_push_collector:
           enabled: true
@@ -346,7 +346,7 @@ For plaintext on a trusted network, run these plays in order:
 - name: Configure clients
   hosts: clients
   roles:
-    - role: fedora.linux_system_roles.metrics
+    - role: linux-system-roles.metrics
       vars:
         metrics_pcp_push_client:
           enabled: true
