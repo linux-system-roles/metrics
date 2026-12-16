@@ -1,6 +1,13 @@
 Changelog
 =========
 
+[1.19.1] - 2026-12-16
+--------------------
+
+### Other Changes
+
+- docs: README should refer to legacy role format (#402)
+
 [1.19.0] - 2026-12-14
 --------------------
 
