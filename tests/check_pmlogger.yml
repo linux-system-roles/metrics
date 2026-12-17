@@ -4,6 +4,14 @@
   shell: |
     set -euo pipefail
     pmprobe -I pmcd.pmlogger.pmcd_host | grep '"primary"'
+  register: __metrics_check_pmlogger
+  # The pmlogger_daily and pmlogger_check maintenance services briefly stop
+  # and restart the primary pmlogger while they process archives, so retry
+  # for a while before giving up.
+  # Assisted by goose using model(s) GLM 5.3
+  until: __metrics_check_pmlogger.rc == 0
+  retries: 10
+  delay: 3
   changed_when: false
   when:
     - (ansible_facts['distribution'] in ['RedHat', 'CentOS'] and

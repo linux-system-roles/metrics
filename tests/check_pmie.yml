@@ -4,6 +4,14 @@
   shell: |
     set -euo pipefail
     pmprobe -I pmcd.pmie.pmcd_host | grep '"primary"'
+  register: __metrics_check_pmie
+  # The pmie_daily and pmie_check maintenance services briefly stop and
+  # restart the primary pmie while they process logs, so retry for a while
+  # before giving up.
+  # Assisted by goose using model(s) GLM 5.3
+  until: __metrics_check_pmie.rc == 0
+  retries: 10
+  delay: 3
   changed_when: false
   when:
     - (ansible_facts['distribution'] in ['RedHat', 'CentOS'] and
