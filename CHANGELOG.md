@@ -1,6 +1,17 @@
 Changelog
 =========
 
+[1.19.2] - 2026-12-18
+--------------------
+
+### Bug Fixes
+
+- fix: wait for PCP maintenance services before restarting pmlogger/pmie (#405)
+
+### Other Changes
+
+- refactor: sync latest changes from ansible-pcp (#404)
+
 [1.19.1] - 2026-12-16
 --------------------
 
