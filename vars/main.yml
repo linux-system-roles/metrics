@@ -2,7 +2,7 @@
 ---
 
 __metrics_domains: []
-__metrics_accounts: {}
+__metrics_accounts: []
 
 __metrics_required_facts:
   - architecture

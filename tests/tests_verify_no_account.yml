@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: MIT
+# Assisted by Claude Code using model(s) Claude Opus 5.6
+---
+- name: Test that an empty username does not create an account
+  hosts: all
+  vars:
+    metrics_username: ""
+    __test_sasl_db: /etc/pcp/passwd.db
+
+  pre_tasks:
+    - name: Stop test
+      meta: end_host
+      when: (ansible_facts['distribution'] in ['RedHat', 'CentOS'] and
+             ansible_facts['distribution_major_version'] | int < 8) or
+             ansible_facts['distribution'] not in ['Fedora', 'RedHat', 'CentOS']
+
+    - name: Save state of services
+      import_tasks: get_services_state.yml
+
+  tasks:
+    - name: Run test
+      block:
+        - name: Get SASL database before running the role
+          stat:
+            path: "{{ __test_sasl_db }}"
+          register: __sasl_db_before
+
+        - name: Run role
+          include_tasks: tasks/run_role_with_clear_facts.yml
+          vars:
+            __sr_public: true
+
+        - name: Flush handlers
+          meta: flush_handlers
+
+        - name: Get SASL database after running the role
+          stat:
+            path: "{{ __test_sasl_db }}"
+          register: __sasl_db_after
+
+        - name: Check that no account was added
+          assert:
+            that:
+              - __sasl_db_before.stat.exists == __sasl_db_after.stat.exists
+              - (__sasl_db_before.stat.checksum | d("")) ==
+                (__sasl_db_after.stat.checksum | d(""))
+
+      rescue:
+        - name: Handle failure case
+          include_tasks: handle_test_failure.yml
+
+      always:
+        - name: Restore state of services
+          import_tasks: restore_services_state.yml
